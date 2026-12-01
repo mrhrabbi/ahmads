@@ -1,5 +1,5 @@
 import { signInWithPopup, signOut, type User } from 'firebase/auth';
-import { ArrowRight, Boxes, Lock, LogOut, ShieldAlert } from 'lucide-react';
+import { ArrowRight, Boxes, Check, Copy, Lock, LogOut, ShieldAlert } from 'lucide-react';
 import { useState } from 'react';
 import { auth, googleProvider } from '../firebase';
 import type { Language } from '../types';
@@ -14,16 +14,47 @@ interface AuthGateProps {
 export function AuthGate({ lang, onToggleLang, unauthorizedUser }: AuthGateProps) {
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [isUnauthorizedDomain, setIsUnauthorizedDomain] = useState(false);
+  const [copiedDomain, setCopiedDomain] = useState(false);
+
+  const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
+
+  const handleCopyDomain = async () => {
+    if (!currentHost) return;
+    try {
+      await navigator.clipboard.writeText(currentHost);
+      setCopiedDomain(true);
+      setTimeout(() => setCopiedDomain(false), 2000);
+    } catch {
+      // Ignore clipboard failure
+    }
+  };
 
   const handleSignIn = async () => {
     setLoading(true);
     setErrorMsg(null);
+    setIsUnauthorizedDomain(false);
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Unable to complete Google sign-in. Please try again.',
-      );
+      const code = (err as { code?: string })?.code || '';
+      const msg = err instanceof Error ? err.message : String(err);
+      if (code === 'auth/unauthorized-domain' || msg.includes('auth/unauthorized-domain')) {
+        setIsUnauthorizedDomain(true);
+        setErrorMsg(
+          lang === 'bn'
+            ? `এই ডোমেইনটি (${currentHost}) Firebase Authentication-এ অনুমোদিত নয়।`
+            : `This domain (${currentHost}) is not yet listed under Authorized Domains in Firebase Authentication.`,
+        );
+      } else if (code === 'auth/popup-blocked') {
+        setErrorMsg(
+          lang === 'bn'
+            ? 'ব্রাউজার সাইন-ইন পপআপ ব্লক করেছে। অনুগ্রহ করে পপআপ Allow করে আবার চেষ্টা করুন।'
+            : 'Sign-in popup was blocked by your browser. Please allow popups and try again.',
+        );
+      } else {
+        setErrorMsg(msg || 'Unable to complete Google sign-in. Please try again.');
+      }
     } finally {
       setLoading(false);
     }
@@ -144,8 +175,39 @@ export function AuthGate({ lang, onToggleLang, unauthorizedUser }: AuthGateProps
             </p>
 
             {errorMsg && (
-              <div className="mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
-                {errorMsg}
+              <div className="mb-4 p-3.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800 space-y-2">
+                <p className="font-medium">{errorMsg}</p>
+                {isUnauthorizedDomain && currentHost && (
+                  <div className="pt-1 space-y-2 text-slate-700">
+                    <p>
+                      {lang === 'bn'
+                        ? 'সমাধান: Firebase Console → Authentication → Settings → Authorized domains-এ গিয়ে নিচের ডোমেইনটি যোগ করুন:'
+                        : 'Fix: In Firebase Console → Authentication → Settings → Authorized domains, add this domain:'}
+                    </p>
+                    <div className="flex items-center justify-between gap-2 bg-white border border-red-200 rounded-md px-2.5 py-1.5">
+                      <span className="font-mono text-[11px] text-slate-900 truncate">
+                        {currentHost}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleCopyDomain}
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-700 hover:underline shrink-0"
+                      >
+                        {copiedDomain ? (
+                          <>
+                            <Check className="w-3 h-3" />
+                            <span>Copied</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3 h-3" />
+                            <span>Copy</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
