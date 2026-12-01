@@ -1,0 +1,6 @@
+{
+  "name": "GodownFlow Warehouse",
+  "description": "Multi-user warehouse inventory, Stock In/Out ledger, low-stock alerts, outlet daily delivery tracking, and downloadable stock reports.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
