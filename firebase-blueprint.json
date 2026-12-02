@@ -357,6 +357,67 @@
         }
       },
       "required": ["id", "type", "productId", "productName", "sku", "categoryId", "categoryName", "unit", "quantity", "previousStock", "newStock", "outletId", "outletName", "referenceNo", "note", "dateKey", "performedByUid", "performedByName", "performedByEmail", "allowedEmails", "createdAt"]
+    },
+    "OutletDispatchItem": {
+      "title": "OutletDispatchItem",
+      "description": "Saved outlet-specific dispatch item and planned default quantity for quick outlet-by-outlet stock out.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "outletId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "outletName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "productId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "productName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "unit": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20
+        },
+        "defaultQty": {
+          "type": "number"
+        },
+        "allowedEmails": {
+          "type": "array",
+          "description": "Up to 5 team emails authorized to access outlet dispatch lists."
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "outletId", "outletName", "productId", "productName", "unit", "defaultQty", "allowedEmails", "createdBy", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -383,6 +444,10 @@
     "/transactions/{transactionId}": {
       "schema": { "$ref": "#/entities/StockTransaction" },
       "description": "Immutable Stock In and Stock Out ledger records with daily dateKey and outlet metadata."
+    },
+    "/outletDispatchItems/{itemId}": {
+      "schema": { "$ref": "#/entities/OutletDispatchItem" },
+      "description": "Saved outlet-by-outlet dispatch item lists with planned quantities."
     }
   }
 }

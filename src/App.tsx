@@ -16,6 +16,7 @@ import {
   type Category,
   type Language,
   type Outlet,
+  type OutletDispatchItem,
   type Product,
   type StockTransaction,
 } from './types';
@@ -37,6 +38,7 @@ function WarehouseApp() {
   const [outlets, setOutlets] = useState<Outlet[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [transactions, setTransactions] = useState<StockTransaction[]>([]);
+  const [outletDispatchItems, setOutletDispatchItems] = useState<OutletDispatchItem[]>([]);
 
   useEffect(() => {
     testConnection();
@@ -80,7 +82,7 @@ function WarehouseApp() {
         ? collection(db, colName)
         : query(collection(db, colName), where('allowedEmails', 'array-contains', email));
 
-    let pendingStreams = 4;
+    let pendingStreams = 5;
     const markLoaded = () => {
       pendingStreams = Math.max(0, pendingStreams - 1);
       if (pendingStreams === 0) setLoadingData(false);
@@ -135,11 +137,23 @@ function WarehouseApp() {
       (err) => handleFirestoreError(err, OperationType.LIST, 'transactions'),
     );
 
+    const unsubDispatchItems = onSnapshot(
+      makeQuery('outletDispatchItems'),
+      (snap) => {
+        const items = snap.docs.map((d) => d.data() as OutletDispatchItem);
+        items.sort((a, b) => a.productName.localeCompare(b.productName));
+        setOutletDispatchItems(items);
+        markLoaded();
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'outletDispatchItems'),
+    );
+
     return () => {
       unsubCats();
       unsubOutlets();
       unsubProducts();
       unsubTxs();
+      unsubDispatchItems();
     };
   }, [authReady, user, authorized]);
 
@@ -221,6 +235,7 @@ function WarehouseApp() {
           categories={categories}
           outlets={outlets}
           transactions={transactions}
+          outletDispatchItems={outletDispatchItems}
           user={user}
           isSuperAdmin={isSuperAdmin}
           allowedEmails={allowedEmails}

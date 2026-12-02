@@ -127,3 +127,17 @@ export interface StockTransaction {
   allowedEmails: string[];
   createdAt?: Timestamp;
 }
+
+export interface OutletDispatchItem {
+  id: string;
+  outletId: string;
+  outletName: string;
+  productId: string;
+  productName: string;
+  unit: string;
+  defaultQty: number;
+  allowedEmails: string[];
+  createdBy: string;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}

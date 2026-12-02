@@ -17,6 +17,7 @@ import {
   BLUEPRINT_LIMITS,
   type Category,
   type Outlet,
+  type OutletDispatchItem,
   type Product,
   type SlotId,
   type StockTransaction,
@@ -569,9 +570,183 @@ export async function recordStockMovement(params: {
   }
 }
 
+export function makeDispatchItemId(outletId: string, productId: string): string {
+  const raw = `odi_${outletId}_${productId}`.replace(/[^a-zA-Z0-9_-]/g, '');
+  if (raw.length <= 64) return raw;
+  return `odi_${outletId.slice(0, 28)}_${productId.slice(0, 28)}`.slice(0, 64);
+}
+
+export async function upsertOutletDispatchItem(params: {
+  outlet: Outlet;
+  product: Product;
+  defaultQty: number;
+  uid: string;
+  allowedEmails: string[];
+}): Promise<string> {
+  const qty = Math.max(0, Number(params.defaultQty) || 0);
+  const id = makeDispatchItemId(params.outlet.id, params.product.id);
+  const ref = doc(db, 'outletDispatchItems', id);
+
+  try {
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      await updateDoc(ref, {
+        outletName: params.outlet.name.slice(0, BLUEPRINT_LIMITS.outletNameMax),
+        productName: params.product.name.slice(0, BLUEPRINT_LIMITS.productNameMax),
+        unit: params.product.unit.slice(0, BLUEPRINT_LIMITS.productUnitMax),
+        defaultQty: qty,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        id,
+        outletId: params.outlet.id,
+        outletName: params.outlet.name.slice(0, BLUEPRINT_LIMITS.outletNameMax),
+        productId: params.product.id,
+        productName: params.product.name.slice(0, BLUEPRINT_LIMITS.productNameMax),
+        unit: params.product.unit.slice(0, BLUEPRINT_LIMITS.productUnitMax),
+        defaultQty: qty,
+        allowedEmails: normalizeAllowedEmails(params.allowedEmails),
+        createdBy: params.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `outletDispatchItems/${id}`);
+  }
+}
+
+export async function deleteOutletDispatchItem(id: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'outletDispatchItems', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `outletDispatchItems/${id}`);
+  }
+}
+
+export async function recordOutletBatchStockOut(params: {
+  outlet: Outlet;
+  items: Array<{ productId: string; quantity: number }>;
+  note: string;
+  dateKey: string;
+  performedByUid: string;
+  performedByName: string;
+  performedByEmail: string;
+  allowedEmails: string[];
+}): Promise<number> {
+  if (!BLUEPRINT_LIMITS.dateKeyPattern.test(params.dateKey)) {
+    throw new Error('Invalid date format (YYYY-MM-DD required).');
+  }
+
+  // Merge duplicate productIds cleanly and keep positive quantities
+  const mergedMap = new Map<string, number>();
+  for (const item of params.items) {
+    const qty = Number(item.quantity);
+    if (!Number.isFinite(qty) || qty <= 0) continue;
+    mergedMap.set(item.productId, (mergedMap.get(item.productId) || 0) + qty);
+  }
+
+  const entries = Array.from(mergedMap.entries());
+  if (entries.length === 0) {
+    throw new Error('Enter at least one item quantity greater than zero.');
+  }
+
+  const cleanNote = params.note.trim().slice(0, BLUEPRINT_LIMITS.txNoteMax);
+  const cleanPerformerName =
+    params.performedByName.trim().slice(0, BLUEPRINT_LIMITS.userNameMax) || 'Staff';
+  const cleanPerformerEmail = params.performedByEmail
+    .trim()
+    .toLowerCase()
+    .slice(0, BLUEPRINT_LIMITS.emailMax);
+
+  try {
+    await runTransaction(db, async (transaction) => {
+      // Phase 1: Read all product documents before any writes
+      const snapshots: Array<{
+        productId: string;
+        qty: number;
+        product: Product;
+        ref: ReturnType<typeof doc>;
+      }> = [];
+
+      for (const [productId, qty] of entries) {
+        const productRef = doc(db, 'products', productId);
+        const snap = await transaction.get(productRef);
+        if (!snap.exists()) {
+          throw new Error('One of the selected stock items no longer exists.');
+        }
+        const product = snap.data() as Product;
+        const previousStock = Number(product.currentStock) || 0;
+        if (previousStock - qty < 0) {
+          throw new Error(
+            `Insufficient stock for ${product.name}: only ${previousStock} ${product.unit} available.`,
+          );
+        }
+        snapshots.push({ productId, qty, product, ref: productRef });
+      }
+
+      // Phase 2: Atomically deduct stock and write OUT ledger transactions
+      for (const entry of snapshots) {
+        const { qty, product, ref } = entry;
+        const previousStock = Number(product.currentStock) || 0;
+        const newStock = previousStock - qty;
+        const txId = makeSafeId('tx');
+        const txRef = doc(db, 'transactions', txId);
+
+        transaction.update(ref, {
+          currentStock: newStock,
+          updatedAt: serverTimestamp(),
+        });
+
+        transaction.set(txRef, {
+          id: txId,
+          type: 'OUT',
+          productId: product.id,
+          productName: product.name.slice(0, BLUEPRINT_LIMITS.productNameMax),
+          sku: product.sku.slice(0, BLUEPRINT_LIMITS.productSkuMax),
+          categoryId: product.categoryId,
+          categoryName: product.categoryName.slice(0, BLUEPRINT_LIMITS.categoryNameMax),
+          unit: product.unit.slice(0, BLUEPRINT_LIMITS.productUnitMax),
+          quantity: qty,
+          previousStock,
+          newStock,
+          outletId: params.outlet.id,
+          outletName: params.outlet.name.slice(0, BLUEPRINT_LIMITS.outletNameMax),
+          referenceNo: '',
+          note: cleanNote,
+          dateKey: params.dateKey,
+          performedByUid: params.performedByUid,
+          performedByName: cleanPerformerName,
+          performedByEmail: cleanPerformerEmail,
+          allowedEmails: normalizeAllowedEmails(
+            product.allowedEmails?.length ? product.allowedEmails : params.allowedEmails,
+          ),
+          createdAt: serverTimestamp(),
+        });
+      }
+    });
+
+    return entries.length;
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith('Insufficient stock')) {
+      throw error;
+    }
+    handleFirestoreError(error, OperationType.WRITE, `transactions/batch_${params.outlet.id}`);
+  }
+}
+
 async function syncAllowedEmailsAcrossWarehouse(nextAllowedEmails: string[]): Promise<void> {
   const cleanEmails = normalizeAllowedEmails(nextAllowedEmails);
-  const collectionNames = ['teamMembers', 'categories', 'outlets', 'products', 'transactions'] as const;
+  const collectionNames = [
+    'teamMembers',
+    'categories',
+    'outlets',
+    'products',
+    'transactions',
+    'outletDispatchItems',
+  ] as const;
 
   let batch = writeBatch(db);
   let opCount = 0;

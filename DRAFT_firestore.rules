@@ -161,6 +161,22 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidOutletDispatchItem(data) {
+      return data.keys().hasAll(['id', 'outletId', 'outletName', 'productId', 'productName', 'unit', 'defaultQty', 'allowedEmails', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'outletId', 'outletName', 'productId', 'productName', 'unit', 'defaultQty', 'allowedEmails', 'createdBy', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.outletId) &&
+        data.outletName is string && data.outletName.size() >= 1 && data.outletName.size() <= 80 &&
+        isValidId(data.productId) &&
+        data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 100 &&
+        data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 20 &&
+        data.defaultQty is number && data.defaultQty >= 0 &&
+        isValidAllowedEmails(data.allowedEmails) &&
+        isValidUid(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     // --- Collection Match Blocks ---
     match /teamMembers/{slotId} {
       allow get: if isSignedIn() && isValidSlotId(slotId) && (isAdmin() || existing().allowedEmails.hasAny([userEmail()]));
@@ -310,6 +326,35 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().diff(existing()).affectedKeys().hasOnly(['allowedEmails']);
       allow delete: if false;
+    }
+
+    match /outletDispatchItems/{itemId} {
+      allow get: if isSignedIn() && isValidId(itemId) && (isAdmin() || existing().allowedEmails.hasAny([userEmail()]));
+      allow list: if isSignedIn() && (isAdmin() || resource.data.allowedEmails.hasAny([userEmail()]));
+      allow create: if isSignedIn() &&
+        isValidId(itemId) &&
+        isValidOutletDispatchItem(incoming()) &&
+        incoming().id == itemId &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAuthorizedTeam() &&
+        exists(/databases/$(database)/documents/outlets/$(incoming().outletId)) &&
+        exists(/databases/$(database)/documents/products/$(incoming().productId));
+      allow update: if isSignedIn() &&
+        isValidId(itemId) &&
+        isValidOutletDispatchItem(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().outletId == existing().outletId &&
+        incoming().productId == existing().productId &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        isAuthorizedTeam() && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['outletName', 'productName', 'unit', 'defaultQty', 'allowedEmails', 'updatedAt'])) ||
+          (incoming().allowedEmails == existing().allowedEmails && incoming().diff(existing()).affectedKeys().hasOnly(['outletName', 'productName', 'unit', 'defaultQty', 'updatedAt']))
+        );
+      allow delete: if isSignedIn() && isValidId(itemId) && isAuthorizedTeam() && (isAdmin() || existing().allowedEmails.hasAny([userEmail()]));
     }
   }
 }
