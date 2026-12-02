@@ -1,5 +1,5 @@
 import { signInWithPopup, signOut, type User } from 'firebase/auth';
-import { ArrowRight, Boxes, Check, Copy, Lock, LogOut, ShieldAlert } from 'lucide-react';
+import { ArrowRight, Check, Copy, Lock, LogOut, ShieldAlert } from 'lucide-react';
 import { useState } from 'react';
 import { auth, googleProvider } from '../firebase';
 import type { Language } from '../types';
@@ -16,6 +16,7 @@ export function AuthGate({ lang, onToggleLang, unauthorizedUser }: AuthGateProps
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isUnauthorizedDomain, setIsUnauthorizedDomain] = useState(false);
   const [copiedDomain, setCopiedDomain] = useState(false);
+  const [logoSrc, setLogoSrc] = useState('https://ahmads.com.my/ahmads-logo-v2.png');
 
   const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
 
@@ -93,9 +94,22 @@ export function AuthGate({ lang, onToggleLang, unauthorizedUser }: AuthGateProps
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col justify-between p-6 md:p-10">
       <div className="flex items-center justify-between max-w-5xl w-full mx-auto gap-4">
-        <span className="font-display text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0">
-          Ahmads Warehouse
-        </span>
+        <div className="flex items-center gap-2.5 whitespace-nowrap shrink-0">
+          <img
+            src={logoSrc}
+            alt="Ahmads Warehouse"
+            referrerPolicy="no-referrer"
+            onError={() => {
+              if (logoSrc !== '/ahmads-logo-v2.png') {
+                setLogoSrc('/ahmads-logo-v2.png');
+              }
+            }}
+            className="h-8 sm:h-10 w-auto object-contain shrink-0"
+          />
+          <span className="font-display text-sm sm:text-base font-bold tracking-tight text-slate-900 border-l border-slate-200 pl-2.5 whitespace-nowrap shrink-0">
+            Warehouse
+          </span>
+        </div>
         <div className="flex items-center gap-2 shrink-0">
           <PWAInstallButton lang={lang} />
           <button
@@ -124,8 +138,18 @@ export function AuthGate({ lang, onToggleLang, unauthorizedUser }: AuthGateProps
 
         <div className="lg:col-span-6">
           <div className="bg-white border border-slate-200 rounded-xl p-8">
-            <div className="w-10 h-10 rounded-lg bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-700 mb-6">
-              <Boxes className="w-5 h-5" />
+            <div className="mb-6">
+              <img
+                src={logoSrc}
+                alt="Ahmads Warehouse"
+                referrerPolicy="no-referrer"
+                onError={() => {
+                  if (logoSrc !== '/ahmads-logo-v2.png') {
+                    setLogoSrc('/ahmads-logo-v2.png');
+                  }
+                }}
+                className="h-10 w-auto object-contain"
+              />
             </div>
             <h2 className="text-xl font-semibold text-slate-900 mb-2">
               {lang === 'bn' ? 'ওয়্যারহাউস অ্যাকাউন্টে প্রবেশ করুন' : 'Sign in to Warehouse Workspace'}

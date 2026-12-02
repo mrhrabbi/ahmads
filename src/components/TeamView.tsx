@@ -1,4 +1,4 @@
-import { Pencil, Trash2, UserPlus, Users, X } from 'lucide-react';
+import { ArrowLeft, Pencil, Trash2, UserPlus, Users, X } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { t } from '../i18n';
 import { removeTeamMemberSlot, saveTeamMemberSlot } from '../services/warehouseService';
@@ -16,9 +16,16 @@ interface TeamViewProps {
   teamMembers: TeamMember[];
   role: TeamRole;
   onAllowedEmailsUpdated: (emails: string[]) => void;
+  onBack?: () => void;
 }
 
-export function TeamView({ lang, teamMembers, role, onAllowedEmailsUpdated }: TeamViewProps) {
+export function TeamView({
+  lang,
+  teamMembers,
+  role,
+  onAllowedEmailsUpdated,
+  onBack,
+}: TeamViewProps) {
   const labels = t(lang);
   const isAdmin = role === 'admin';
 
@@ -82,14 +89,26 @@ export function TeamView({ lang, teamMembers, role, onAllowedEmailsUpdated }: Te
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="font-display text-2xl font-bold text-slate-900 tracking-tight">
-            {labels.team.title}
-          </h1>
-          <p className="text-sm text-slate-600 mt-1">{labels.team.subtitle}</p>
+        <div className="flex items-start sm:items-center gap-3">
+          {onBack && (
+            <button
+              type="button"
+              onClick={onBack}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg whitespace-nowrap shrink-0"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>{lang === 'bn' ? 'আউটলেট লিস্ট' : 'Outlets'}</span>
+            </button>
+          )}
+          <div>
+            <h1 className="font-display text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
+              {labels.team.title}
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-600 mt-0.5">{labels.team.subtitle}</p>
+          </div>
         </div>
         <div className="text-xs font-mono tabular-nums text-slate-700 bg-white border border-slate-200 px-3.5 py-2 rounded-lg shrink-0 self-start sm:self-auto">
-          Active Seats: <strong>{assignedCount}</strong> / 5
+          {lang === 'bn' ? 'সক্রিয় ইউজার:' : 'Active Seats:'} <strong>{assignedCount}</strong> / 5
         </div>
       </div>
 

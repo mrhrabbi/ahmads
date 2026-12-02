@@ -1,13 +1,15 @@
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { LogOut } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AuthGate } from './components/AuthGate';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { MinimalWarehouseView } from './components/MinimalWarehouseView';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { auth, db, handleFirestoreError, OperationType, testConnection } from './firebase';
 import {
+  ensureAhmadsOutlets,
+  normalizeAllowedEmails,
   seedSampleWarehouseData,
   syncUserAndTeamOnSignIn,
 } from './services/warehouseService';
@@ -19,6 +21,7 @@ import {
   type OutletDispatchItem,
   type Product,
   type StockTransaction,
+  type TeamMember,
 } from './types';
 
 function WarehouseApp() {
@@ -39,6 +42,9 @@ function WarehouseApp() {
   const [products, setProducts] = useState<Product[]>([]);
   const [transactions, setTransactions] = useState<StockTransaction[]>([]);
   const [outletDispatchItems, setOutletDispatchItems] = useState<OutletDispatchItem[]>([]);
+  const [teamMembers, setTeamMembers] = useState<TeamMember[]>([]);
+  const [logoSrc, setLogoSrc] = useState('https://ahmads.com.my/ahmads-logo-v2.png');
+  const seededOutletsRef = useRef(false);
 
   useEffect(() => {
     testConnection();
@@ -47,6 +53,7 @@ function WarehouseApp() {
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (nextUser) => {
       if (!nextUser) {
+        seededOutletsRef.current = false;
         setUser(null);
         setAuthorized(false);
         setAuthReady(true);
@@ -82,7 +89,7 @@ function WarehouseApp() {
         ? collection(db, colName)
         : query(collection(db, colName), where('allowedEmails', 'array-contains', email));
 
-    let pendingStreams = 5;
+    let pendingStreams = 6;
     const markLoaded = () => {
       pendingStreams = Math.max(0, pendingStreams - 1);
       if (pendingStreams === 0) setLoadingData(false);
@@ -148,14 +155,48 @@ function WarehouseApp() {
       (err) => handleFirestoreError(err, OperationType.LIST, 'outletDispatchItems'),
     );
 
+    const unsubTeam = onSnapshot(
+      makeQuery('teamMembers'),
+      (snap) => {
+        const items = snap.docs.map((d) => d.data() as TeamMember);
+        items.sort((a, b) => a.slotId.localeCompare(b.slotId));
+        setTeamMembers(items);
+        const slot1 = items.find((m) => m.slotId === 'slot_1');
+        if (slot1?.allowedEmails?.length) {
+          const liveAllowed = normalizeAllowedEmails(slot1.allowedEmails);
+          setAllowedEmails(liveAllowed);
+          if (!isAdminUser && !liveAllowed.includes(email)) {
+            setAuthorized(false);
+          }
+        }
+        markLoaded();
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'teamMembers'),
+    );
+
     return () => {
       unsubCats();
       unsubOutlets();
       unsubProducts();
       unsubTxs();
       unsubDispatchItems();
+      unsubTeam();
     };
   }, [authReady, user, authorized]);
+
+  useEffect(() => {
+    if (!authReady || !user || !authorized) return;
+    const isAdminUser = (user.email || '').trim().toLowerCase() === ADMIN_EMAIL;
+    if (!isAdminUser || seededOutletsRef.current) return;
+
+    seededOutletsRef.current = true;
+    ensureAhmadsOutlets({
+      uid: user.uid,
+      allowedEmails,
+    }).catch(() => {
+      seededOutletsRef.current = false;
+    });
+  }, [authReady, user, authorized, allowedEmails]);
 
   const handleLoadSampleData = async () => {
     if (!user) return;
@@ -199,10 +240,23 @@ function WarehouseApp() {
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col">
       <header className="h-14 lg:h-16 bg-white border-b border-slate-200 px-4 sm:px-6 lg:px-8 sticky top-0 z-30">
-        <div className="max-w-7xl mx-auto h-full flex items-center justify-between gap-4">
-          <span className="font-display text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0">
-            Ahmads Warehouse
-          </span>
+        <div className="max-w-7xl mx-auto h-full flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0 shrink-0">
+            <img
+              src={logoSrc}
+              alt="Ahmads Warehouse"
+              referrerPolicy="no-referrer"
+              onError={() => {
+                if (logoSrc !== '/ahmads-logo-v2.png') {
+                  setLogoSrc('/ahmads-logo-v2.png');
+                }
+              }}
+              className="h-8 sm:h-9 w-auto object-contain shrink-0"
+            />
+            <span className="font-display text-sm sm:text-base font-bold tracking-tight text-slate-900 border-l border-slate-200 pl-2.5 whitespace-nowrap shrink-0">
+              Warehouse
+            </span>
+          </div>
 
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <PWAInstallButton lang={lang} />
@@ -236,10 +290,12 @@ function WarehouseApp() {
           outlets={outlets}
           transactions={transactions}
           outletDispatchItems={outletDispatchItems}
+          teamMembers={teamMembers}
           user={user}
           isSuperAdmin={isSuperAdmin}
           allowedEmails={allowedEmails}
           loadingData={loadingData}
+          onAllowedEmailsUpdated={setAllowedEmails}
           onLoadSampleData={handleLoadSampleData}
         />
       </main>

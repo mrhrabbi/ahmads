@@ -5,10 +5,12 @@ import {
   doc,
   getDoc,
   getDocs,
+  query,
   runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
   writeBatch,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
@@ -135,7 +137,9 @@ export async function syncUserAndTeamOnSignIn(user: User): Promise<{
       return { authorized: false, role: 'operator', allowedEmails };
     }
 
-    const teamSnap = await getDocs(collection(db, 'teamMembers'));
+    const teamSnap = await getDocs(
+      query(collection(db, 'teamMembers'), where('allowedEmails', 'array-contains', email)),
+    );
     let matchedRole: TeamRole = 'operator';
     for (const d of teamSnap.docs) {
       const member = d.data() as TeamMember;
@@ -446,6 +450,77 @@ export async function ensureDefaultCategory(params: {
   }
 }
 
+export const AHMADS_DEFAULT_OUTLETS: ReadonlyArray<{
+  id: string;
+  name: string;
+  code: string;
+  location: string;
+  contactPerson: string;
+}> = [
+  { id: 'out_01_cyberjaya', name: 'Cyberjaya', code: 'OUT-CYB', location: 'Cyberjaya', contactPerson: '' },
+  { id: 'out_02_setiawangsa', name: 'Setiawangsa', code: 'OUT-STW', location: 'Setiawangsa', contactPerson: '' },
+  { id: 'out_03_hulu_langat', name: 'Hulu Langat', code: 'OUT-HLG', location: 'Hulu Langat', contactPerson: '' },
+  { id: 'out_04_kota_warisan', name: 'Kota Warisan', code: 'OUT-KTW', location: 'Kota Warisan', contactPerson: '' },
+  { id: 'out_05_gombak', name: 'Gombak', code: 'OUT-GMB', location: 'Gombak', contactPerson: '' },
+  {
+    id: 'out_06_bandar_seri_permaisuri',
+    name: 'Bandar Seri Permaisuri',
+    code: 'OUT-BSP',
+    location: 'Bandar Seri Permaisuri',
+    contactPerson: '',
+  },
+  { id: 'out_07_wangsa_maju', name: 'Wangsa Maju', code: 'OUT-WGM', location: 'Wangsa Maju', contactPerson: '' },
+  { id: 'out_08_tunjong', name: 'Tunjong', code: 'OUT-TNJ', location: 'Tunjong', contactPerson: '' },
+  { id: 'out_09_putrajaya', name: 'Putrajaya', code: 'OUT-PTJ', location: 'Putrajaya', contactPerson: '' },
+  { id: 'out_10_alam_megah', name: 'Alam Megah', code: 'OUT-AMG', location: 'Alam Megah', contactPerson: '' },
+];
+
+export async function ensureAhmadsOutlets(params: {
+  uid: string;
+  allowedEmails: string[];
+}): Promise<number> {
+  try {
+    const snap = await getDocs(collection(db, 'outlets'));
+    const existingIds = new Set<string>();
+    const existingNames = new Set<string>();
+    for (const d of snap.docs) {
+      existingIds.add(d.id);
+      const data = d.data() as Partial<Outlet>;
+      if (typeof data.name === 'string' && data.name.trim()) {
+        existingNames.add(data.name.trim().toLowerCase());
+      }
+    }
+
+    const missing = AHMADS_DEFAULT_OUTLETS.filter(
+      (item) => !existingIds.has(item.id) && !existingNames.has(item.name.trim().toLowerCase()),
+    );
+    if (missing.length === 0) {
+      return 0;
+    }
+
+    const cleanEmails = normalizeAllowedEmails(params.allowedEmails);
+    const batch = writeBatch(db);
+    for (const item of missing) {
+      batch.set(doc(db, 'outlets', item.id), {
+        id: item.id,
+        name: item.name,
+        code: item.code,
+        location: item.location,
+        contactPerson: item.contactPerson,
+        active: true,
+        allowedEmails: cleanEmails,
+        createdBy: params.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+    return missing.length;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'outlets/ahmads_defaults');
+  }
+}
+
 export async function ensureDefaultOutlet(params: {
   uid: string;
   allowedEmails: string[];
@@ -555,9 +630,10 @@ export async function recordStockMovement(params: {
         performedByUid: params.performedByUid,
         performedByName: params.performedByName.trim().slice(0, BLUEPRINT_LIMITS.userNameMax) || 'Staff',
         performedByEmail: params.performedByEmail.trim().toLowerCase().slice(0, BLUEPRINT_LIMITS.emailMax),
-        allowedEmails: normalizeAllowedEmails(
-          product.allowedEmails?.length ? product.allowedEmails : params.allowedEmails,
-        ),
+        allowedEmails: normalizeAllowedEmails([
+          ...params.allowedEmails,
+          ...(product.allowedEmails || []),
+        ]),
         createdAt: serverTimestamp(),
       });
     });
@@ -720,9 +796,10 @@ export async function recordOutletBatchStockOut(params: {
           performedByUid: params.performedByUid,
           performedByName: cleanPerformerName,
           performedByEmail: cleanPerformerEmail,
-          allowedEmails: normalizeAllowedEmails(
-            product.allowedEmails?.length ? product.allowedEmails : params.allowedEmails,
-          ),
+          allowedEmails: normalizeAllowedEmails([
+            ...params.allowedEmails,
+            ...(product.allowedEmails || []),
+          ]),
           createdAt: serverTimestamp(),
         });
       }
@@ -873,12 +950,7 @@ export async function seedSampleWarehouseData(params: {
     { id: 'cat_per', name: 'Personal Care', code: 'PER', description: 'Soaps, shampoos, and hygiene essentials' },
   ];
 
-  const outletsData = [
-    { id: 'out_dmd', name: 'Dhanmondi Outlet', code: 'OUT-DMD', location: 'Satmasjid Road, Dhaka', contactPerson: 'Tariq Hasan' },
-    { id: 'out_utr', name: 'Uttara Hub', code: 'OUT-UTR', location: 'Sector 11, Uttara', contactPerson: 'Nadia Karim' },
-    { id: 'out_gln', name: 'Gulshan Flagship', code: 'OUT-GLN', location: 'Gulshan-2 Circle', contactPerson: 'Rafiq Ahmed' },
-    { id: 'out_mrp', name: 'Mirpur Store', code: 'OUT-MRP', location: 'Mirpur 10, Dhaka', contactPerson: 'Sadia Islam' },
-  ];
+  const outletsData = AHMADS_DEFAULT_OUTLETS;
 
   const productsData = [
     { id: 'prd_101', sku: 'BEV-WTR-500', name: 'Spring Mineral Water 500ml (24pk)', categoryId: 'cat_bev', categoryName: 'Beverages', unit: 'case', currentStock: 145, minStockThreshold: 40, unitCost: 340 },
@@ -926,8 +998,8 @@ export async function seedSampleWarehouseData(params: {
       quantity: 25,
       previousStock: 170,
       newStock: 145,
-      outletId: 'out_dmd',
-      outletName: 'Dhanmondi Outlet',
+      outletId: 'out_01_cyberjaya',
+      outletName: 'Cyberjaya',
       referenceNo: 'CHL-9041',
       note: 'Morning van dispatch',
       dateKey: today,
@@ -948,8 +1020,8 @@ export async function seedSampleWarehouseData(params: {
       quantity: 18,
       previousStock: 110,
       newStock: 92,
-      outletId: 'out_utr',
-      outletName: 'Uttara Hub',
+      outletId: 'out_02_setiawangsa',
+      outletName: 'Setiawangsa',
       referenceNo: 'CHL-9042',
       note: 'Daily replenishment',
       dateKey: today,
@@ -970,8 +1042,8 @@ export async function seedSampleWarehouseData(params: {
       quantity: 60,
       previousStock: 480,
       newStock: 420,
-      outletId: 'out_gln',
-      outletName: 'Gulshan Flagship',
+      outletId: 'out_03_hulu_langat',
+      outletName: 'Hulu Langat',
       referenceNo: 'CHL-9043',
       note: 'Outlet packing stock',
       dateKey: today,
@@ -992,8 +1064,8 @@ export async function seedSampleWarehouseData(params: {
       quantity: 14,
       previousStock: 82,
       newStock: 68,
-      outletId: 'out_mrp',
-      outletName: 'Mirpur Store',
+      outletId: 'out_04_kota_warisan',
+      outletName: 'Kota Warisan',
       referenceNo: 'CHL-9035',
       note: 'Yesterday evening delivery',
       dateKey: yesterday,
