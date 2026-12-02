@@ -94,7 +94,7 @@ export function AuthGate({ lang, onToggleLang, unauthorizedUser }: AuthGateProps
     <div className="min-h-screen bg-slate-50 flex flex-col justify-between p-6 md:p-10">
       <div className="flex items-center justify-between max-w-5xl w-full mx-auto gap-4">
         <span className="font-display text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0">
-          GodownFlow
+          Ahmads Warehouse
         </span>
         <div className="flex items-center gap-2 shrink-0">
           <PWAInstallButton lang={lang} />
@@ -109,58 +109,20 @@ export function AuthGate({ lang, onToggleLang, unauthorizedUser }: AuthGateProps
       </div>
 
       <main className="max-w-5xl w-full mx-auto my-12 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
-        <div className="lg:col-span-7 space-y-6">
-          <p className="text-xs font-medium text-blue-700 tracking-wide">
-            {lang === 'bn'
-              ? 'ওয়্যারহাউস ইনভেন্টরি · আউটলেট ডেলিভারি · ৫-ইউজার টিম'
-              : 'Warehouse Inventory · Outlet Dispatch · 5-User Operations'}
-          </p>
+        <div className="lg:col-span-6 space-y-4">
           <h1 className="font-display text-3xl sm:text-4xl font-bold text-slate-900 tracking-tight leading-tight text-balance">
             {lang === 'bn'
-              ? 'স্টক ইন, স্টক আউট, লো-স্টক অ্যালার্ট ও আউটলেট রিপোর্ট এক জায়গায়'
-              : 'Stock In, Outlet Dispatch, Low-Stock Alerts, and Daily Reports in One Place'}
+              ? 'সহজ ওয়্যারহাউস স্টক ম্যানেজমেন্ট'
+              : 'Simple Warehouse Stock Tracking'}
           </h1>
-          <p className="text-base text-slate-600 leading-relaxed max-w-xl">
+          <p className="text-base text-slate-600 leading-relaxed">
             {lang === 'bn'
-              ? 'আপনার ওয়্যারহাউসের সব ক্যাটাগরির পণ্য পরিচালনা করুন, কোন আউটলেটে প্রতিদিন কতগুলো মাল গেল তা ট্র্যাক করুন এবং এক ক্লিকে Excel/PDF রিপোর্ট ডাউনলোড করুন।'
-              : 'Track inventory across categories, monitor daily and combined outlet deliveries, catch low-stock SKUs before stockouts, and export Excel-ready reports for your 5-person warehouse team.'}
+              ? 'মোট কত স্টক আছে, আজ কতগুলো স্টক ইন হলো এবং কতগুলো ডেলিভারি বা স্টক আউট হলো—সব এক স্ক্রিনে সহজেই দেখুন ও হিসাব রাখুন।'
+              : 'Check current stock on hand, record Stock In receipts, and track daily deliveries / Stock Out in one clean screen.'}
           </p>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 border-t border-slate-200">
-            <div className="pt-3">
-              <p className="text-sm font-semibold text-slate-900">
-                {lang === 'bn' ? 'রিয়েল-টাইম স্টক লেজার' : 'Live Stock Ledger'}
-              </p>
-              <p className="text-xs text-slate-500 mt-1">
-                {lang === 'bn'
-                  ? 'স্টক ইন ও আউট সাথে সাথে ব্যালেন্স আপডেট করে।'
-                  : 'Atomic Stock In and Stock Out updates with full audit trail.'}
-              </p>
-            </div>
-            <div className="pt-3">
-              <p className="text-sm font-semibold text-slate-900">
-                {lang === 'bn' ? 'দৈনিক ও মোট আউটলেট হিসাব' : 'Daily & All-Outlet Matrix'}
-              </p>
-              <p className="text-xs text-slate-500 mt-1">
-                {lang === 'bn'
-                  ? 'প্রতিদিনের এবং সব আউটলেটের ডেলিভারি একসাথে দেখুন।'
-                  : 'Compare per-outlet daily deliveries alongside combined totals.'}
-              </p>
-            </div>
-            <div className="pt-3">
-              <p className="text-sm font-semibold text-slate-900">
-                {lang === 'bn' ? '৫ জন টিম মেম্বার' : '5-User Team Access'}
-              </p>
-              <p className="text-xs text-slate-500 mt-1">
-                {lang === 'bn'
-                  ? 'অ্যাডমিন, ম্যানেজার ও অপারেটর একসাথে কাজ করতে পারবেন।'
-                  : 'Role-managed access for up to 5 warehouse staff members.'}
-              </p>
-            </div>
-          </div>
         </div>
 
-        <div className="lg:col-span-5">
+        <div className="lg:col-span-6">
           <div className="bg-white border border-slate-200 rounded-xl p-8">
             <div className="w-10 h-10 rounded-lg bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-700 mb-6">
               <Boxes className="w-5 h-5" />
@@ -234,8 +196,8 @@ export function AuthGate({ lang, onToggleLang, unauthorizedUser }: AuthGateProps
       </main>
 
       <footer className="max-w-5xl w-full mx-auto text-xs text-slate-500 flex items-center justify-between border-t border-slate-200 pt-4">
-        <span>GodownFlow Warehouse Operations</span>
-        <span>5-User Real-Time Inventory Sync</span>
+        <span>Ahmads Warehouse</span>
+        <span>{lang === 'bn' ? 'স্টক ইন ও ডেলিভারি ম্যানেজমেন্ট' : 'Stock In & Delivery Tracking'}</span>
       </footer>
     </div>
   );

@@ -84,8 +84,8 @@ export function PWAInstallButton({ lang }: { lang: Language }) {
                 </li>
                 <li>
                   {lang === 'bn'
-                    ? 'হোম স্ক্রিনে GodownFlow আইকন যুক্ত হয়ে যাবে এবং ফুল-স্ক্রিন Android অ্যাপ হিসেবে চলবে।'
-                    : 'GodownFlow will install onto your home screen and launch as a full-screen standalone Android app.'}
+                    ? 'হোম স্ক্রিনে Ahmads Warehouse আইকন যুক্ত হয়ে যাবে এবং ফুল-স্ক্রিন Android অ্যাপ হিসেবে চলবে।'
+                    : 'Ahmads Warehouse will install onto your home screen and launch as a full-screen standalone Android app.'}
                 </li>
               </ol>
             )}

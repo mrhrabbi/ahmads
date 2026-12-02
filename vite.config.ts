@@ -15,9 +15,9 @@ export default defineConfig(() => {
         includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
         manifest: {
           id: '/',
-          name: 'GodownFlow Warehouse',
-          short_name: 'GodownFlow',
-          description: 'Warehouse inventory, Stock In/Out, low-stock alerts, outlet daily dispatch, and reports.',
+          name: 'Ahmads Warehouse',
+          short_name: 'Ahmads Stock',
+          description: 'Ahmads Warehouse stock on hand, Stock In receipts, and daily delivery tracking.',
           theme_color: '#1D4ED8',
           background_color: '#F8FAFC',
           display: 'standalone',
@@ -68,6 +68,20 @@ export default defineConfig(() => {
               handler: 'CacheFirst',
               options: {
                 cacheName: 'gstatic-fonts-cache',
+                expiration: {
+                  maxEntries: 10,
+                  maxAgeSeconds: 60 * 60 * 24 * 365,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: /^https:\/\/cdn\.jsdelivr\.net\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'solaimanlipi-font-cache',
                 expiration: {
                   maxEntries: 10,
                   maxAgeSeconds: 60 * 60 * 24 * 365,

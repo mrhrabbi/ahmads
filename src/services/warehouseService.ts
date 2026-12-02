@@ -410,6 +410,80 @@ export async function deleteProduct(id: string): Promise<void> {
   }
 }
 
+export async function ensureDefaultCategory(params: {
+  uid: string;
+  allowedEmails: string[];
+}): Promise<Category> {
+  const id = 'cat_general';
+  const ref = doc(db, 'categories', id);
+  try {
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      return snap.data() as Category;
+    }
+    const payload = {
+      id,
+      name: 'General',
+      code: 'GEN',
+      description: 'Default warehouse stock category',
+      allowedEmails: normalizeAllowedEmails(params.allowedEmails),
+      createdBy: params.uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    await setDoc(ref, payload);
+    return {
+      id,
+      name: 'General',
+      code: 'GEN',
+      description: 'Default warehouse stock category',
+      allowedEmails: normalizeAllowedEmails(params.allowedEmails),
+      createdBy: params.uid,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `categories/${id}`);
+  }
+}
+
+export async function ensureDefaultOutlet(params: {
+  uid: string;
+  allowedEmails: string[];
+}): Promise<Outlet> {
+  const id = 'out_delivery';
+  const ref = doc(db, 'outlets', id);
+  try {
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      return snap.data() as Outlet;
+    }
+    const payload = {
+      id,
+      name: 'Delivery',
+      code: 'DEL',
+      location: 'Warehouse Dispatch',
+      contactPerson: 'Staff',
+      active: true,
+      allowedEmails: normalizeAllowedEmails(params.allowedEmails),
+      createdBy: params.uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    await setDoc(ref, payload);
+    return {
+      id,
+      name: 'Delivery',
+      code: 'DEL',
+      location: 'Warehouse Dispatch',
+      contactPerson: 'Staff',
+      active: true,
+      allowedEmails: normalizeAllowedEmails(params.allowedEmails),
+      createdBy: params.uid,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `outlets/${id}`);
+  }
+}
+
 export async function recordStockMovement(params: {
   type: TransactionType;
   productId: string;
