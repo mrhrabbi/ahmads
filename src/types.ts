@@ -12,7 +12,7 @@ export type AppView =
   | 'team';
 
 export type TeamRole = 'admin' | 'manager' | 'operator';
-export type SlotId = 'slot_1' | 'slot_2' | 'slot_3' | 'slot_4' | 'slot_5';
+export type SlotId = string;
 
 export const TEAM_SLOTS: SlotId[] = ['slot_1', 'slot_2', 'slot_3', 'slot_4', 'slot_5'];
 export const ADMIN_EMAIL = 'mrhrabby24@gmail.com';
@@ -23,7 +23,7 @@ export const BLUEPRINT_LIMITS = {
   codePattern: /^[A-Z0-9_-]+$/,
   emailPattern: /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/,
   dateKeyPattern: /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/,
-  maxTeamSize: 5,
+  maxTeamSize: 25,
   categoryNameMax: 60,
   categoryCodeMax: 16,
   categoryDescMax: 200,
@@ -37,11 +37,14 @@ export const BLUEPRINT_LIMITS = {
   txRefMax: 40,
   txNoteMax: 250,
   userNameMax: 80,
+  userCodeMax: 32,
   emailMax: 120,
+  orderNoMax: 32,
 } as const;
 
 export interface TeamMember {
   slotId: SlotId;
+  userCode?: string;
   email: string;
   name: string;
   role: TeamRole;
@@ -138,6 +141,50 @@ export interface OutletDispatchItem {
   defaultQty: number;
   allowedEmails: string[];
   createdBy: string;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+export interface DeliveryOrder {
+  id: string;
+  orderNo: string;
+  outletId: string;
+  outletName: string;
+  dateKey: string;
+  note: string;
+  totalQty: number;
+  itemCount: number;
+  assignedUid: string;
+  assignedName: string;
+  assignedEmail: string;
+  createdByUid: string;
+  createdByName: string;
+  createdByEmail: string;
+  updatedByUid: string;
+  updatedByName: string;
+  updatedByEmail: string;
+  allowedEmails: string[];
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+export interface DeliveryOrderItem {
+  id: string;
+  orderId: string;
+  outletId: string;
+  productId: string;
+  sku: string;
+  productName: string;
+  categoryId: string;
+  categoryName: string;
+  unit: string;
+  quantity: number;
+  isAddOn: boolean;
+  addedByUid: string;
+  addedByName: string;
+  updatedByUid: string;
+  updatedByName: string;
+  allowedEmails: string[];
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
 }

@@ -18,6 +18,8 @@ import {
   ADMIN_EMAIL,
   BLUEPRINT_LIMITS,
   type Category,
+  type DeliveryOrder,
+  type DeliveryOrderItem,
   type Outlet,
   type OutletDispatchItem,
   type Product,
@@ -96,6 +98,7 @@ export async function syncUserAndTeamOnSignIn(user: User): Promise<{
           .slice(0, BLUEPRINT_LIMITS.userNameMax);
         await setDoc(slot1Ref, {
           slotId: 'slot_1',
+          userCode: 'ADMIN-01',
           email: ADMIN_EMAIL,
           name: displayName,
           role: 'admin',
@@ -108,9 +111,10 @@ export async function syncUserAndTeamOnSignIn(user: User): Promise<{
         return { authorized: true, role: 'admin', allowedEmails: [ADMIN_EMAIL] };
       } else {
         const data = slot1Snap.data() as TeamMember;
-        if (!data.uid) {
+        if (!data.uid || !data.userCode) {
           await updateDoc(slot1Ref, {
-            uid: user.uid,
+            uid: data.uid || user.uid,
+            userCode: data.userCode || 'ADMIN-01',
             updatedAt: serverTimestamp(),
           });
         }
@@ -125,7 +129,7 @@ export async function syncUserAndTeamOnSignIn(user: User): Promise<{
     }
   }
 
-  // Non-admin: check slot_1 allowedEmails and link UID to matching slot
+  // Non-admin: check slot_1 allowedEmails and link UID to active matching team doc
   try {
     const slot1Snap = await getDoc(slot1Ref);
     if (!slot1Snap.exists()) {
@@ -141,10 +145,12 @@ export async function syncUserAndTeamOnSignIn(user: User): Promise<{
       query(collection(db, 'teamMembers'), where('allowedEmails', 'array-contains', email)),
     );
     let matchedRole: TeamRole = 'operator';
+    let foundActive = false;
     for (const d of teamSnap.docs) {
       const member = d.data() as TeamMember;
       if (member.email === email && member.active) {
         matchedRole = member.role;
+        foundActive = true;
         if (member.uid !== user.uid) {
           await updateDoc(doc(db, 'teamMembers', d.id), {
             uid: user.uid,
@@ -154,9 +160,12 @@ export async function syncUserAndTeamOnSignIn(user: User): Promise<{
         break;
       }
     }
+    if (!foundActive) {
+      return { authorized: false, role: 'operator', allowedEmails };
+    }
     return { authorized: true, role: matchedRole, allowedEmails };
   } catch (error) {
-    // Permission denied means user is not on the 5-user team roster
+    // Permission denied means user is not on the authorized team roster
     if (error instanceof Error && error.message.toLowerCase().includes('permission')) {
       return { authorized: false, role: 'operator', allowedEmails: [ADMIN_EMAIL] };
     }
@@ -198,6 +207,77 @@ export async function createCategory(params: {
     return id;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `categories/${id}`);
+  }
+}
+
+export async function findOrCreateCategory(params: {
+  name: string;
+  description?: string;
+  existingCategories?: Category[];
+  allowedEmails: string[];
+  uid: string;
+  userEmail: string;
+}): Promise<Category> {
+  const cleanName = params.name.trim().slice(0, BLUEPRINT_LIMITS.categoryNameMax);
+  if (!cleanName) {
+    throw new Error('Category name is required.');
+  }
+  const normalizedTarget = cleanName.toLowerCase();
+
+  // 1. Check in-memory live list first
+  const localMatch = (params.existingCategories || []).find(
+    (c) => c.name.trim().toLowerCase() === normalizedTarget,
+  );
+  if (localMatch) {
+    return localMatch;
+  }
+
+  // 2. Check Firestore directly to guarantee zero duplicate categories across devices
+  const cleanUserEmail = params.userEmail.trim().toLowerCase();
+  const isAdminUser = cleanUserEmail === ADMIN_EMAIL;
+  try {
+    const snap = await getDocs(
+      isAdminUser
+        ? collection(db, 'categories')
+        : query(collection(db, 'categories'), where('allowedEmails', 'array-contains', cleanUserEmail)),
+    );
+    for (const d of snap.docs) {
+      const cat = d.data() as Category;
+      if (cat.name && cat.name.trim().toLowerCase() === normalizedTarget) {
+        return cat;
+      }
+    }
+
+    const baseCode = cleanName
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '')
+      .slice(0, 8);
+    const code =
+      baseCode.length >= 2 ? baseCode : `CAT${Date.now().toString(36).toUpperCase().slice(-3)}`;
+
+    const id = makeSafeId('cat');
+    const emails = normalizeAllowedEmails(params.allowedEmails);
+    await setDoc(doc(db, 'categories', id), {
+      id,
+      name: cleanName,
+      code,
+      description: (params.description || '').trim().slice(0, BLUEPRINT_LIMITS.categoryDescMax),
+      allowedEmails: emails,
+      createdBy: params.uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    return {
+      id,
+      name: cleanName,
+      code,
+      description: (params.description || '').trim().slice(0, BLUEPRINT_LIMITS.categoryDescMax),
+      allowedEmails: emails,
+      createdBy: params.uid,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'categories/find_or_create');
   }
 }
 
@@ -932,6 +1012,574 @@ export async function recordOutletBatchStockOut(params: {
   }
 }
 
+export function makeOrderItemId(orderId: string, productId: string): string {
+  const raw = `doi_${orderId}_${productId}`.replace(/[^a-zA-Z0-9_-]/g, '');
+  if (raw.length <= 64) return raw;
+  return `doi_${orderId.slice(0, 28)}_${productId.slice(0, 28)}`.slice(0, 64);
+}
+
+export async function createDeliveryOrder(params: {
+  outlet: Outlet;
+  items: Array<{ productId: string; quantity: number }>;
+  assignedUser: { uid: string; name: string; email: string };
+  note: string;
+  dateKey: string;
+  performedByUid: string;
+  performedByName: string;
+  performedByEmail: string;
+  allowedEmails: string[];
+}): Promise<{ orderId: string; orderNo: string }> {
+  if (!BLUEPRINT_LIMITS.dateKeyPattern.test(params.dateKey)) {
+    throw new Error('Invalid date format (YYYY-MM-DD required).');
+  }
+
+  const mergedMap = new Map<string, number>();
+  for (const item of params.items) {
+    const qty = Number(item.quantity);
+    if (!Number.isFinite(qty) || qty <= 0) continue;
+    mergedMap.set(item.productId, (mergedMap.get(item.productId) || 0) + qty);
+  }
+  const entries = Array.from(mergedMap.entries());
+  if (entries.length === 0) {
+    throw new Error('Select at least one stock item with quantity greater than 0.');
+  }
+
+  const orderId = makeSafeId('ord');
+  const orderNo = `DO-${params.dateKey.replace(/-/g, '')}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+  const cleanNote = params.note.trim().slice(0, BLUEPRINT_LIMITS.txNoteMax);
+  const cleanPerformerName =
+    params.performedByName.trim().slice(0, BLUEPRINT_LIMITS.userNameMax) || 'Staff';
+  const cleanPerformerEmail = params.performedByEmail
+    .trim()
+    .toLowerCase()
+    .slice(0, BLUEPRINT_LIMITS.emailMax);
+  const cleanAssignedUid =
+    params.assignedUser.uid.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128) || params.performedByUid;
+  const cleanAssignedName =
+    params.assignedUser.name.trim().slice(0, BLUEPRINT_LIMITS.userNameMax) || cleanPerformerName;
+  const cleanAssignedEmail =
+    params.assignedUser.email.trim().toLowerCase().slice(0, BLUEPRINT_LIMITS.emailMax) ||
+    cleanPerformerEmail;
+
+  try {
+    await runTransaction(db, async (transaction) => {
+      const snapshots: Array<{
+        productId: string;
+        qty: number;
+        product: Product;
+        ref: ReturnType<typeof doc>;
+      }> = [];
+
+      let totalQty = 0;
+      const allAllowedSet = new Set<string>(params.allowedEmails);
+
+      for (const [productId, qty] of entries) {
+        const productRef = doc(db, 'products', productId);
+        const snap = await transaction.get(productRef);
+        if (!snap.exists()) {
+          throw new Error('One of the selected stock items no longer exists.');
+        }
+        const product = snap.data() as Product;
+        const previousStock = Number(product.currentStock) || 0;
+        if (previousStock - qty < 0) {
+          throw new Error(
+            `Insufficient stock for ${product.name}: only ${previousStock} ${product.unit} available.`,
+          );
+        }
+        totalQty += qty;
+        for (const em of product.allowedEmails || []) allAllowedSet.add(em);
+        snapshots.push({ productId, qty, product, ref: productRef });
+      }
+
+      const orderAllowedEmails = normalizeAllowedEmails(Array.from(allAllowedSet));
+      const orderRef = doc(db, 'deliveryOrders', orderId);
+
+      transaction.set(orderRef, {
+        id: orderId,
+        orderNo,
+        outletId: params.outlet.id,
+        outletName: params.outlet.name.slice(0, BLUEPRINT_LIMITS.outletNameMax),
+        dateKey: params.dateKey,
+        note: cleanNote,
+        totalQty,
+        itemCount: snapshots.length,
+        assignedUid: cleanAssignedUid,
+        assignedName: cleanAssignedName,
+        assignedEmail: cleanAssignedEmail,
+        createdByUid: params.performedByUid,
+        createdByName: cleanPerformerName,
+        createdByEmail: cleanPerformerEmail,
+        updatedByUid: params.performedByUid,
+        updatedByName: cleanPerformerName,
+        updatedByEmail: cleanPerformerEmail,
+        allowedEmails: orderAllowedEmails,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      for (const entry of snapshots) {
+        const { qty, product, ref } = entry;
+        const previousStock = Number(product.currentStock) || 0;
+        const newStock = previousStock - qty;
+
+        transaction.update(ref, {
+          currentStock: newStock,
+          updatedAt: serverTimestamp(),
+        });
+
+        const lineId = makeOrderItemId(orderId, product.id);
+        transaction.set(doc(db, 'deliveryOrderItems', lineId), {
+          id: lineId,
+          orderId,
+          outletId: params.outlet.id,
+          productId: product.id,
+          sku: product.sku.slice(0, BLUEPRINT_LIMITS.productSkuMax),
+          productName: product.name.slice(0, BLUEPRINT_LIMITS.productNameMax),
+          categoryId: product.categoryId,
+          categoryName: product.categoryName.slice(0, BLUEPRINT_LIMITS.categoryNameMax),
+          unit: product.unit.slice(0, BLUEPRINT_LIMITS.productUnitMax),
+          quantity: qty,
+          isAddOn: false,
+          addedByUid: params.performedByUid,
+          addedByName: cleanPerformerName,
+          updatedByUid: params.performedByUid,
+          updatedByName: cleanPerformerName,
+          allowedEmails: orderAllowedEmails,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+
+        const txId = makeSafeId('tx');
+        transaction.set(doc(db, 'transactions', txId), {
+          id: txId,
+          type: 'OUT',
+          productId: product.id,
+          productName: product.name.slice(0, BLUEPRINT_LIMITS.productNameMax),
+          sku: product.sku.slice(0, BLUEPRINT_LIMITS.productSkuMax),
+          categoryId: product.categoryId,
+          categoryName: product.categoryName.slice(0, BLUEPRINT_LIMITS.categoryNameMax),
+          unit: product.unit.slice(0, BLUEPRINT_LIMITS.productUnitMax),
+          quantity: qty,
+          previousStock,
+          newStock,
+          outletId: params.outlet.id,
+          outletName: params.outlet.name.slice(0, BLUEPRINT_LIMITS.outletNameMax),
+          referenceNo: orderNo,
+          note: cleanNote || `Assigned: ${cleanAssignedName}`.slice(0, BLUEPRINT_LIMITS.txNoteMax),
+          dateKey: params.dateKey,
+          performedByUid: params.performedByUid,
+          performedByName: cleanPerformerName,
+          performedByEmail: cleanPerformerEmail,
+          allowedEmails: orderAllowedEmails,
+          createdAt: serverTimestamp(),
+        });
+      }
+    });
+
+    return { orderId, orderNo };
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith('Insufficient stock')) {
+      throw error;
+    }
+    handleFirestoreError(error, OperationType.WRITE, `deliveryOrders/${orderId}`);
+  }
+}
+
+export async function updateDeliveryOrder(params: {
+  order: DeliveryOrder;
+  existingItems: DeliveryOrderItem[];
+  updatedItems: Array<{ productId: string; quantity: number }>;
+  assignedUser: { uid: string; name: string; email: string };
+  note: string;
+  dateKey: string;
+  performedByUid: string;
+  performedByName: string;
+  performedByEmail: string;
+  allowedEmails: string[];
+}): Promise<void> {
+  if (!BLUEPRINT_LIMITS.dateKeyPattern.test(params.dateKey)) {
+    throw new Error('Invalid date format (YYYY-MM-DD required).');
+  }
+
+  const updatedMap = new Map<string, number>();
+  for (const item of params.updatedItems) {
+    const qty = Number(item.quantity);
+    if (!Number.isFinite(qty) || qty <= 0) continue;
+    updatedMap.set(item.productId, (updatedMap.get(item.productId) || 0) + qty);
+  }
+
+  if (updatedMap.size === 0) {
+    throw new Error('Order must keep at least one item with quantity greater than 0.');
+  }
+
+  const existingMap = new Map<string, DeliveryOrderItem>();
+  for (const item of params.existingItems) {
+    existingMap.set(item.productId, item);
+  }
+
+  const allProductIds = Array.from(new Set([...existingMap.keys(), ...updatedMap.keys()]));
+
+  const cleanNote = params.note.trim().slice(0, BLUEPRINT_LIMITS.txNoteMax);
+  const cleanPerformerName =
+    params.performedByName.trim().slice(0, BLUEPRINT_LIMITS.userNameMax) || 'Staff';
+  const cleanPerformerEmail = params.performedByEmail
+    .trim()
+    .toLowerCase()
+    .slice(0, BLUEPRINT_LIMITS.emailMax);
+  const cleanAssignedUid =
+    params.assignedUser.uid.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128) || params.order.assignedUid;
+  const cleanAssignedName =
+    params.assignedUser.name.trim().slice(0, BLUEPRINT_LIMITS.userNameMax) ||
+    params.order.assignedName;
+  const cleanAssignedEmail =
+    params.assignedUser.email.trim().toLowerCase().slice(0, BLUEPRINT_LIMITS.emailMax) ||
+    params.order.assignedEmail;
+
+  try {
+    await runTransaction(db, async (transaction) => {
+      const orderRef = doc(db, 'deliveryOrders', params.order.id);
+      const orderSnap = await transaction.get(orderRef);
+      if (!orderSnap.exists()) {
+        throw new Error('Delivery order no longer exists.');
+      }
+      const liveOrder = orderSnap.data() as DeliveryOrder;
+
+      const productSnaps = new Map<
+        string,
+        { product: Product; ref: ReturnType<typeof doc>; lineRef: ReturnType<typeof doc>; lineExists: boolean; oldQty: number; isAddOn: boolean }
+      >();
+
+      for (const productId of allProductIds) {
+        const productRef = doc(db, 'products', productId);
+        const pSnap = await transaction.get(productRef);
+        if (!pSnap.exists()) {
+          throw new Error('One of the stock items no longer exists.');
+        }
+        const product = pSnap.data() as Product;
+        const lineId = existingMap.get(productId)?.id || makeOrderItemId(params.order.id, productId);
+        const lineRef = doc(db, 'deliveryOrderItems', lineId);
+        const lineSnap = await transaction.get(lineRef);
+        const liveLine = lineSnap.exists() ? (lineSnap.data() as DeliveryOrderItem) : null;
+        const oldQty = liveLine ? Number(liveLine.quantity) || 0 : 0;
+        const newQty = updatedMap.get(productId) || 0;
+        const delta = newQty - oldQty;
+
+        if (delta > 0 && (Number(product.currentStock) || 0) < delta) {
+          throw new Error(
+            `Insufficient stock for ${product.name}: need ${delta} more, only ${product.currentStock} ${product.unit} available.`,
+          );
+        }
+
+        productSnaps.set(productId, {
+          product,
+          ref: productRef,
+          lineRef,
+          lineExists: lineSnap.exists(),
+          oldQty,
+          isAddOn: Boolean(liveLine?.isAddOn),
+        });
+      }
+
+      let totalQty = 0;
+      let itemCount = 0;
+      const orderAllowed = liveOrder.allowedEmails?.length
+        ? liveOrder.allowedEmails
+        : normalizeAllowedEmails(params.allowedEmails);
+
+      for (const productId of allProductIds) {
+        const state = productSnaps.get(productId)!;
+        const newQty = updatedMap.get(productId) || 0;
+        const delta = newQty - state.oldQty;
+
+        if (newQty > 0) {
+          totalQty += newQty;
+          itemCount += 1;
+        }
+
+        if (delta !== 0) {
+          const prevStock = Number(state.product.currentStock) || 0;
+          const nextStock = prevStock - delta;
+          transaction.update(state.ref, {
+            currentStock: nextStock,
+            updatedAt: serverTimestamp(),
+          });
+
+          const txId = makeSafeId('tx');
+          if (delta > 0) {
+            transaction.set(doc(db, 'transactions', txId), {
+              id: txId,
+              type: 'OUT',
+              productId: state.product.id,
+              productName: state.product.name.slice(0, BLUEPRINT_LIMITS.productNameMax),
+              sku: state.product.sku.slice(0, BLUEPRINT_LIMITS.productSkuMax),
+              categoryId: state.product.categoryId,
+              categoryName: state.product.categoryName.slice(0, BLUEPRINT_LIMITS.categoryNameMax),
+              unit: state.product.unit.slice(0, BLUEPRINT_LIMITS.productUnitMax),
+              quantity: delta,
+              previousStock: prevStock,
+              newStock: nextStock,
+              outletId: liveOrder.outletId,
+              outletName: liveOrder.outletName.slice(0, BLUEPRINT_LIMITS.outletNameMax),
+              referenceNo: liveOrder.orderNo,
+              note: `Order edit (+${delta}) ${liveOrder.orderNo}`.slice(0, BLUEPRINT_LIMITS.txNoteMax),
+              dateKey: params.dateKey,
+              performedByUid: params.performedByUid,
+              performedByName: cleanPerformerName,
+              performedByEmail: cleanPerformerEmail,
+              allowedEmails: orderAllowed,
+              createdAt: serverTimestamp(),
+            });
+          } else {
+            const returnedQty = Math.abs(delta);
+            transaction.set(doc(db, 'transactions', txId), {
+              id: txId,
+              type: 'IN',
+              productId: state.product.id,
+              productName: state.product.name.slice(0, BLUEPRINT_LIMITS.productNameMax),
+              sku: state.product.sku.slice(0, BLUEPRINT_LIMITS.productSkuMax),
+              categoryId: state.product.categoryId,
+              categoryName: state.product.categoryName.slice(0, BLUEPRINT_LIMITS.categoryNameMax),
+              unit: state.product.unit.slice(0, BLUEPRINT_LIMITS.productUnitMax),
+              quantity: returnedQty,
+              previousStock: prevStock,
+              newStock: nextStock,
+              outletId: '',
+              outletName: '',
+              referenceNo: liveOrder.orderNo,
+              note: `Edit return from ${liveOrder.outletName} (${liveOrder.orderNo})`.slice(
+                0,
+                BLUEPRINT_LIMITS.txNoteMax,
+              ),
+              dateKey: params.dateKey,
+              performedByUid: params.performedByUid,
+              performedByName: cleanPerformerName,
+              performedByEmail: cleanPerformerEmail,
+              allowedEmails: orderAllowed,
+              createdAt: serverTimestamp(),
+            });
+          }
+        }
+
+        if (newQty <= 0 && state.lineExists) {
+          transaction.delete(state.lineRef);
+        } else if (newQty > 0 && state.lineExists && newQty !== state.oldQty) {
+          transaction.update(state.lineRef, {
+            quantity: newQty,
+            isAddOn: state.isAddOn,
+            updatedByUid: params.performedByUid,
+            updatedByName: cleanPerformerName,
+            updatedAt: serverTimestamp(),
+          });
+        } else if (newQty > 0 && !state.lineExists) {
+          const lineId = makeOrderItemId(liveOrder.id, state.product.id);
+          transaction.set(state.lineRef, {
+            id: lineId,
+            orderId: liveOrder.id,
+            outletId: liveOrder.outletId,
+            productId: state.product.id,
+            sku: state.product.sku.slice(0, BLUEPRINT_LIMITS.productSkuMax),
+            productName: state.product.name.slice(0, BLUEPRINT_LIMITS.productNameMax),
+            categoryId: state.product.categoryId,
+            categoryName: state.product.categoryName.slice(0, BLUEPRINT_LIMITS.categoryNameMax),
+            unit: state.product.unit.slice(0, BLUEPRINT_LIMITS.productUnitMax),
+            quantity: newQty,
+            isAddOn: false,
+            addedByUid: params.performedByUid,
+            addedByName: cleanPerformerName,
+            updatedByUid: params.performedByUid,
+            updatedByName: cleanPerformerName,
+            allowedEmails: orderAllowed,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+
+      transaction.update(orderRef, {
+        dateKey: params.dateKey,
+        note: cleanNote,
+        totalQty,
+        itemCount,
+        assignedUid: cleanAssignedUid,
+        assignedName: cleanAssignedName,
+        assignedEmail: cleanAssignedEmail,
+        updatedByUid: params.performedByUid,
+        updatedByName: cleanPerformerName,
+        updatedByEmail: cleanPerformerEmail,
+        updatedAt: serverTimestamp(),
+      });
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith('Insufficient stock')) {
+      throw error;
+    }
+    handleFirestoreError(error, OperationType.WRITE, `deliveryOrders/${params.order.id}`);
+  }
+}
+
+export async function addOnToDeliveryOrder(params: {
+  order: DeliveryOrder;
+  existingItems: DeliveryOrderItem[];
+  addOnItems: Array<{ productId: string; quantity: number }>;
+  performedByUid: string;
+  performedByName: string;
+  performedByEmail: string;
+  allowedEmails: string[];
+}): Promise<void> {
+  const addMap = new Map<string, number>();
+  for (const item of params.addOnItems) {
+    const qty = Number(item.quantity);
+    if (!Number.isFinite(qty) || qty <= 0) continue;
+    addMap.set(item.productId, (addMap.get(item.productId) || 0) + qty);
+  }
+  const entries = Array.from(addMap.entries());
+  if (entries.length === 0) {
+    throw new Error('Select at least one add-on item with quantity greater than 0.');
+  }
+
+  const cleanPerformerName =
+    params.performedByName.trim().slice(0, BLUEPRINT_LIMITS.userNameMax) || 'Staff';
+  const cleanPerformerEmail = params.performedByEmail
+    .trim()
+    .toLowerCase()
+    .slice(0, BLUEPRINT_LIMITS.emailMax);
+
+  const existingByProduct = new Map<string, DeliveryOrderItem>();
+  for (const item of params.existingItems) {
+    existingByProduct.set(item.productId, item);
+  }
+
+  try {
+    await runTransaction(db, async (transaction) => {
+      const orderRef = doc(db, 'deliveryOrders', params.order.id);
+      const orderSnap = await transaction.get(orderRef);
+      if (!orderSnap.exists()) {
+        throw new Error('Delivery order no longer exists.');
+      }
+      const liveOrder = orderSnap.data() as DeliveryOrder;
+      const orderAllowed = liveOrder.allowedEmails?.length
+        ? liveOrder.allowedEmails
+        : normalizeAllowedEmails(params.allowedEmails);
+
+      const snaps: Array<{
+        productId: string;
+        addQty: number;
+        product: Product;
+        ref: ReturnType<typeof doc>;
+        lineRef: ReturnType<typeof doc>;
+        liveLine: DeliveryOrderItem | null;
+      }> = [];
+
+      let addedTotal = 0;
+      let newLinesCount = 0;
+
+      for (const [productId, addQty] of entries) {
+        const productRef = doc(db, 'products', productId);
+        const pSnap = await transaction.get(productRef);
+        if (!pSnap.exists()) {
+          throw new Error('One of the add-on items no longer exists.');
+        }
+        const product = pSnap.data() as Product;
+        if ((Number(product.currentStock) || 0) < addQty) {
+          throw new Error(
+            `Insufficient stock for ${product.name}: only ${product.currentStock} ${product.unit} available.`,
+          );
+        }
+
+        const lineId =
+          existingByProduct.get(productId)?.id || makeOrderItemId(liveOrder.id, productId);
+        const lineRef = doc(db, 'deliveryOrderItems', lineId);
+        const lineSnap = await transaction.get(lineRef);
+        const liveLine = lineSnap.exists() ? (lineSnap.data() as DeliveryOrderItem) : null;
+
+        addedTotal += addQty;
+        if (!liveLine) newLinesCount += 1;
+        snaps.push({ productId, addQty, product, ref: productRef, lineRef, liveLine });
+      }
+
+      for (const s of snaps) {
+        const prevStock = Number(s.product.currentStock) || 0;
+        const nextStock = prevStock - s.addQty;
+        transaction.update(s.ref, {
+          currentStock: nextStock,
+          updatedAt: serverTimestamp(),
+        });
+
+        if (s.liveLine) {
+          transaction.update(s.lineRef, {
+            quantity: (Number(s.liveLine.quantity) || 0) + s.addQty,
+            isAddOn: true,
+            updatedByUid: params.performedByUid,
+            updatedByName: cleanPerformerName,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          const lineId = makeOrderItemId(liveOrder.id, s.product.id);
+          transaction.set(s.lineRef, {
+            id: lineId,
+            orderId: liveOrder.id,
+            outletId: liveOrder.outletId,
+            productId: s.product.id,
+            sku: s.product.sku.slice(0, BLUEPRINT_LIMITS.productSkuMax),
+            productName: s.product.name.slice(0, BLUEPRINT_LIMITS.productNameMax),
+            categoryId: s.product.categoryId,
+            categoryName: s.product.categoryName.slice(0, BLUEPRINT_LIMITS.categoryNameMax),
+            unit: s.product.unit.slice(0, BLUEPRINT_LIMITS.productUnitMax),
+            quantity: s.addQty,
+            isAddOn: true,
+            addedByUid: params.performedByUid,
+            addedByName: cleanPerformerName,
+            updatedByUid: params.performedByUid,
+            updatedByName: cleanPerformerName,
+            allowedEmails: orderAllowed,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+
+        const txId = makeSafeId('tx');
+        transaction.set(doc(db, 'transactions', txId), {
+          id: txId,
+          type: 'OUT',
+          productId: s.product.id,
+          productName: s.product.name.slice(0, BLUEPRINT_LIMITS.productNameMax),
+          sku: s.product.sku.slice(0, BLUEPRINT_LIMITS.productSkuMax),
+          categoryId: s.product.categoryId,
+          categoryName: s.product.categoryName.slice(0, BLUEPRINT_LIMITS.categoryNameMax),
+          unit: s.product.unit.slice(0, BLUEPRINT_LIMITS.productUnitMax),
+          quantity: s.addQty,
+          previousStock: prevStock,
+          newStock: nextStock,
+          outletId: liveOrder.outletId,
+          outletName: liveOrder.outletName.slice(0, BLUEPRINT_LIMITS.outletNameMax),
+          referenceNo: liveOrder.orderNo,
+          note: `Add-on to ${liveOrder.orderNo}`.slice(0, BLUEPRINT_LIMITS.txNoteMax),
+          dateKey: liveOrder.dateKey,
+          performedByUid: params.performedByUid,
+          performedByName: cleanPerformerName,
+          performedByEmail: cleanPerformerEmail,
+          allowedEmails: orderAllowed,
+          createdAt: serverTimestamp(),
+        });
+      }
+
+      transaction.update(orderRef, {
+        totalQty: (Number(liveOrder.totalQty) || 0) + addedTotal,
+        itemCount: (Number(liveOrder.itemCount) || 0) + newLinesCount,
+        updatedByUid: params.performedByUid,
+        updatedByName: cleanPerformerName,
+        updatedByEmail: cleanPerformerEmail,
+        updatedAt: serverTimestamp(),
+      });
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith('Insufficient stock')) {
+      throw error;
+    }
+    handleFirestoreError(error, OperationType.WRITE, `deliveryOrders/${params.order.id}`);
+  }
+}
+
 async function syncAllowedEmailsAcrossWarehouse(nextAllowedEmails: string[]): Promise<void> {
   const cleanEmails = normalizeAllowedEmails(nextAllowedEmails);
   const collectionNames = [
@@ -941,6 +1589,8 @@ async function syncAllowedEmailsAcrossWarehouse(nextAllowedEmails: string[]): Pr
     'products',
     'transactions',
     'outletDispatchItems',
+    'deliveryOrders',
+    'deliveryOrderItems',
   ] as const;
 
   let batch = writeBatch(db);
@@ -972,7 +1622,8 @@ async function syncAllowedEmailsAcrossWarehouse(nextAllowedEmails: string[]): Pr
 }
 
 export async function saveTeamMemberSlot(params: {
-  slotId: SlotId;
+  slotId?: SlotId;
+  userCode?: string;
   email: string;
   name: string;
   role: TeamRole;
@@ -981,41 +1632,76 @@ export async function saveTeamMemberSlot(params: {
 }): Promise<string[]> {
   const cleanEmail = params.email.trim().toLowerCase().slice(0, BLUEPRINT_LIMITS.emailMax);
   const cleanName = params.name.trim().slice(0, BLUEPRINT_LIMITS.userNameMax);
+  const slotId =
+    params.slotId && params.slotId.trim()
+      ? params.slotId.trim()
+      : makeSafeId('usr');
+
+  const rawCode = (params.userCode || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_-]/g, '')
+    .slice(0, BLUEPRINT_LIMITS.userCodeMax);
+  const cleanUserCode =
+    rawCode.length >= 2
+      ? rawCode
+      : slotId === 'slot_1'
+        ? 'ADMIN-01'
+        : `USR-${String(params.existingMembers.length + 1).padStart(2, '0')}`;
 
   if (!BLUEPRINT_LIMITS.emailPattern.test(cleanEmail) || !cleanName) {
-    throw new Error('Please enter a valid Google email and full name.');
+    throw new Error('Please enter a valid Google email ID and full name.');
+  }
+
+  const duplicate = params.existingMembers.find(
+    (m) => m.email.toLowerCase() === cleanEmail && m.slotId !== slotId,
+  );
+  if (duplicate) {
+    throw new Error(`This email (${cleanEmail}) is already assigned to ${duplicate.name}.`);
+  }
+
+  if (
+    !params.existingMembers.some((m) => m.slotId === slotId) &&
+    params.existingMembers.length >= BLUEPRINT_LIMITS.maxTeamSize
+  ) {
+    throw new Error(`Maximum ${BLUEPRINT_LIMITS.maxTeamSize} team users allowed.`);
   }
 
   const nextMap = new Map<SlotId, { email: string; active: boolean }>();
   for (const m of params.existingMembers) {
     nextMap.set(m.slotId, { email: m.email.toLowerCase(), active: m.active });
   }
-  nextMap.set(params.slotId, { email: cleanEmail, active: params.active });
+  nextMap.set(slotId, {
+    email: slotId === 'slot_1' ? ADMIN_EMAIL : cleanEmail,
+    active: slotId === 'slot_1' ? true : params.active,
+  });
 
   const activeEmails = Array.from(nextMap.values())
     .filter((entry) => entry.active)
     .map((entry) => entry.email);
   const nextAllowedEmails = normalizeAllowedEmails(activeEmails);
 
-  const slotRef = doc(db, 'teamMembers', params.slotId);
+  const slotRef = doc(db, 'teamMembers', slotId);
   try {
     const existingSnap = await getDoc(slotRef);
     if (existingSnap.exists()) {
       await updateDoc(slotRef, {
-        email: cleanEmail,
+        userCode: cleanUserCode,
+        email: slotId === 'slot_1' ? ADMIN_EMAIL : cleanEmail,
         name: cleanName,
-        role: params.slotId === 'slot_1' ? 'admin' : params.role,
-        active: params.slotId === 'slot_1' ? true : params.active,
+        role: slotId === 'slot_1' ? 'admin' : params.role,
+        active: slotId === 'slot_1' ? true : params.active,
         allowedEmails: nextAllowedEmails,
         updatedAt: serverTimestamp(),
       });
     } else {
       await setDoc(slotRef, {
-        slotId: params.slotId,
-        email: cleanEmail,
+        slotId,
+        userCode: cleanUserCode,
+        email: slotId === 'slot_1' ? ADMIN_EMAIL : cleanEmail,
         name: cleanName,
-        role: params.slotId === 'slot_1' ? 'admin' : params.role,
-        active: params.slotId === 'slot_1' ? true : params.active,
+        role: slotId === 'slot_1' ? 'admin' : params.role,
+        active: slotId === 'slot_1' ? true : params.active,
         allowedEmails: nextAllowedEmails,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -1024,7 +1710,7 @@ export async function saveTeamMemberSlot(params: {
     await syncAllowedEmailsAcrossWarehouse(nextAllowedEmails);
     return nextAllowedEmails;
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `teamMembers/${params.slotId}`);
+    handleFirestoreError(error, OperationType.WRITE, `teamMembers/${slotId}`);
   }
 }
 

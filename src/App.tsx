@@ -17,6 +17,8 @@ import {
 import {
   ADMIN_EMAIL,
   type Category,
+  type DeliveryOrder,
+  type DeliveryOrderItem,
   type Language,
   type Outlet,
   type OutletDispatchItem,
@@ -43,6 +45,8 @@ function WarehouseApp() {
   const [products, setProducts] = useState<Product[]>([]);
   const [transactions, setTransactions] = useState<StockTransaction[]>([]);
   const [outletDispatchItems, setOutletDispatchItems] = useState<OutletDispatchItem[]>([]);
+  const [deliveryOrders, setDeliveryOrders] = useState<DeliveryOrder[]>([]);
+  const [deliveryOrderItems, setDeliveryOrderItems] = useState<DeliveryOrderItem[]>([]);
   const [teamMembers, setTeamMembers] = useState<TeamMember[]>([]);
   const [logoSrc, setLogoSrc] = useState('https://ahmads.com.my/ahmads-logo-v2.png');
   const seededOutletsRef = useRef(false);
@@ -92,7 +96,7 @@ function WarehouseApp() {
         ? collection(db, colName)
         : query(collection(db, colName), where('allowedEmails', 'array-contains', email));
 
-    let pendingStreams = 6;
+    let pendingStreams = 8;
     const markLoaded = () => {
       pendingStreams = Math.max(0, pendingStreams - 1);
       if (pendingStreams === 0) setLoadingData(false);
@@ -177,6 +181,37 @@ function WarehouseApp() {
       (err) => handleFirestoreError(err, OperationType.LIST, 'teamMembers'),
     );
 
+    const unsubDeliveryOrders = onSnapshot(
+      makeQuery('deliveryOrders'),
+      (snap) => {
+        const items = snap.docs.map((d) => d.data() as DeliveryOrder);
+        items.sort((a, b) => {
+          if (b.dateKey !== a.dateKey) return b.dateKey.localeCompare(a.dateKey);
+          const ta = a.createdAt?.toMillis?.() ?? 0;
+          const tb = b.createdAt?.toMillis?.() ?? 0;
+          return tb - ta;
+        });
+        setDeliveryOrders(items);
+        markLoaded();
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'deliveryOrders'),
+    );
+
+    const unsubDeliveryOrderItems = onSnapshot(
+      makeQuery('deliveryOrderItems'),
+      (snap) => {
+        const items = snap.docs.map((d) => d.data() as DeliveryOrderItem);
+        items.sort((a, b) => {
+          const catCmp = a.categoryName.localeCompare(b.categoryName);
+          if (catCmp !== 0) return catCmp;
+          return a.sku.localeCompare(b.sku);
+        });
+        setDeliveryOrderItems(items);
+        markLoaded();
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'deliveryOrderItems'),
+    );
+
     return () => {
       unsubCats();
       unsubOutlets();
@@ -184,6 +219,8 @@ function WarehouseApp() {
       unsubTxs();
       unsubDispatchItems();
       unsubTeam();
+      unsubDeliveryOrders();
+      unsubDeliveryOrderItems();
     };
   }, [authReady, user, authorized]);
 
@@ -255,7 +292,7 @@ function WarehouseApp() {
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col">
-      <header className="h-14 lg:h-16 bg-white border-b border-slate-200 px-4 sm:px-6 lg:px-8 sticky top-0 z-30">
+      <header className="no-print h-14 lg:h-16 bg-white border-b border-slate-200 px-4 sm:px-6 lg:px-8 sticky top-0 z-30">
         <div className="max-w-7xl mx-auto h-full flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0 shrink-0">
             <img
@@ -306,6 +343,8 @@ function WarehouseApp() {
           outlets={outlets}
           transactions={transactions}
           outletDispatchItems={outletDispatchItems}
+          deliveryOrders={deliveryOrders}
+          deliveryOrderItems={deliveryOrderItems}
           teamMembers={teamMembers}
           user={user}
           isSuperAdmin={isSuperAdmin}

@@ -2,13 +2,22 @@
   "entities": {
     "TeamMember": {
       "title": "TeamMember",
-      "description": "Authorized team member slot (maximum 5 users) for warehouse operations.",
+      "description": "Authorized team member record (up to 25 users) for warehouse operations.",
       "type": "object",
       "properties": {
         "slotId": {
           "type": "string",
-          "enum": ["slot_1", "slot_2", "slot_3", "slot_4", "slot_5"],
-          "description": "Fixed slot identifier enforcing the 5-user warehouse team limit."
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^(slot_[1-5]|usr_[a-zA-Z0-9_\\-]+)$",
+          "description": "Team member document ID (slot_1 reserved for Super Admin, usr_* for added users)."
+        },
+        "userCode": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9_\\-]+$",
+          "description": "Assigned staff User ID code (e.g., USR-01) assigned by Super Admin."
         },
         "email": {
           "type": "string",
@@ -35,7 +44,7 @@
         },
         "allowedEmails": {
           "type": "array",
-          "description": "Bounded list of up to 5 active team emails for secure list queries."
+          "description": "Bounded list of up to 25 active team emails for secure list queries."
         },
         "createdAt": {
           "type": "string",
@@ -418,12 +427,258 @@
         }
       },
       "required": ["id", "outletId", "outletName", "productId", "productName", "unit", "defaultQty", "allowedEmails", "createdBy", "createdAt", "updatedAt"]
+    },
+    "DeliveryOrder": {
+      "title": "DeliveryOrder",
+      "description": "Confirmed outlet delivery order with assigned user, creator/updater audit trail, and live totals.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "orderNo": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9_\\-]+$"
+        },
+        "outletId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "outletName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "dateKey": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 250
+        },
+        "totalQty": {
+          "type": "number"
+        },
+        "itemCount": {
+          "type": "number"
+        },
+        "assignedUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "assignedName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "assignedEmail": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 120
+        },
+        "createdByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "createdByEmail": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 120
+        },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "updatedByEmail": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 120
+        },
+        "allowedEmails": {
+          "type": "array",
+          "description": "Up to 5 team emails authorized to access outlet delivery orders."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "orderNo",
+        "outletId",
+        "outletName",
+        "dateKey",
+        "note",
+        "totalQty",
+        "itemCount",
+        "assignedUid",
+        "assignedName",
+        "assignedEmail",
+        "createdByUid",
+        "createdByName",
+        "createdByEmail",
+        "updatedByUid",
+        "updatedByName",
+        "updatedByEmail",
+        "allowedEmails",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DeliveryOrderItem": {
+      "title": "DeliveryOrderItem",
+      "description": "Line item belonging to a DeliveryOrder with category, SKU, quantity, and add-on/updater tracking.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "orderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "outletId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "productId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sku": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9_\\-]+$"
+        },
+        "productName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "categoryId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "categoryName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "unit": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20
+        },
+        "quantity": {
+          "type": "number"
+        },
+        "isAddOn": {
+          "type": "boolean"
+        },
+        "addedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "addedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "allowedEmails": {
+          "type": "array",
+          "description": "Up to 5 team emails authorized to access delivery order line items."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "orderId",
+        "outletId",
+        "productId",
+        "sku",
+        "productName",
+        "categoryId",
+        "categoryName",
+        "unit",
+        "quantity",
+        "isAddOn",
+        "addedByUid",
+        "addedByName",
+        "updatedByUid",
+        "updatedByName",
+        "allowedEmails",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
     "/teamMembers/{slotId}": {
       "schema": { "$ref": "#/entities/TeamMember" },
-      "description": "Fixed 5-slot team roster (slot_1 through slot_5) defining authorized warehouse users and roles."
+      "description": "Team roster (slot_1 Super Admin plus up to 24 assigned users) defining authorized warehouse users and roles."
     },
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
@@ -448,6 +703,14 @@
     "/outletDispatchItems/{itemId}": {
       "schema": { "$ref": "#/entities/OutletDispatchItem" },
       "description": "Saved outlet-by-outlet dispatch item lists with planned quantities."
+    },
+    "/deliveryOrders/{orderId}": {
+      "schema": { "$ref": "#/entities/DeliveryOrder" },
+      "description": "Confirmed outlet delivery orders displayed on the home view for printing, exporting, editing, and add-ons."
+    },
+    "/deliveryOrderItems/{lineId}": {
+      "schema": { "$ref": "#/entities/DeliveryOrderItem" },
+      "description": "Category-tagged line items inside each outlet delivery order."
     }
   }
 }
