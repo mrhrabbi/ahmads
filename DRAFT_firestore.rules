@@ -236,25 +236,21 @@ service cloud.firestore {
     match /outlets/{outletId} {
       allow get: if isSignedIn() && isValidId(outletId) && (isAdmin() || existing().allowedEmails.hasAny([userEmail()]));
       allow list: if isSignedIn() && (isAdmin() || resource.data.allowedEmails.hasAny([userEmail()]));
-      allow create: if isSignedIn() &&
+      allow create: if isAdmin() &&
         isValidId(outletId) &&
         isValidOutlet(incoming()) &&
         incoming().id == outletId &&
         incoming().createdBy == request.auth.uid &&
         incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time &&
-        isAuthorizedTeam();
-      allow update: if isSignedIn() &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
         isValidId(outletId) &&
         isValidOutlet(incoming()) &&
         incoming().id == existing().id &&
         incoming().createdBy == existing().createdBy &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
-        isAuthorizedTeam() && (
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'code', 'location', 'contactPerson', 'active', 'allowedEmails', 'updatedAt'])) ||
-          (incoming().allowedEmails == existing().allowedEmails && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'code', 'location', 'contactPerson', 'active', 'updatedAt']))
-        );
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'code', 'location', 'contactPerson', 'active', 'allowedEmails', 'updatedAt']);
       allow delete: if isAdmin() && isValidId(outletId);
     }
 

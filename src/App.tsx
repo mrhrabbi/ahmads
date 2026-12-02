@@ -18,7 +18,6 @@ import {
   type Outlet,
   type Product,
   type StockTransaction,
-  type TeamRole,
 } from './types';
 
 function WarehouseApp() {
@@ -31,7 +30,6 @@ function WarehouseApp() {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [authorized, setAuthorized] = useState(false);
-  const [role, setRole] = useState<TeamRole>('operator');
   const [allowedEmails, setAllowedEmails] = useState<string[]>([ADMIN_EMAIL]);
 
   const [loadingData, setLoadingData] = useState(true);
@@ -58,7 +56,6 @@ function WarehouseApp() {
       try {
         const result = await syncUserAndTeamOnSignIn(nextUser);
         setAuthorized(result.authorized);
-        setRole(result.role);
         setAllowedEmails(result.allowedEmails);
       } catch {
         setAuthorized(false);
@@ -183,6 +180,8 @@ function WarehouseApp() {
     );
   }
 
+  const isSuperAdmin = (user.email || '').trim().toLowerCase() === ADMIN_EMAIL;
+
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col">
       <header className="h-14 lg:h-16 bg-white border-b border-slate-200 px-4 sm:px-6 lg:px-8 sticky top-0 z-30">
@@ -223,7 +222,7 @@ function WarehouseApp() {
           outlets={outlets}
           transactions={transactions}
           user={user}
-          role={role}
+          isSuperAdmin={isSuperAdmin}
           allowedEmails={allowedEmails}
           loadingData={loadingData}
           onLoadSampleData={handleLoadSampleData}
