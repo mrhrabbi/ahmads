@@ -16,6 +16,22 @@ export type SlotId = string;
 
 export const TEAM_SLOTS: SlotId[] = ['slot_1', 'slot_2', 'slot_3', 'slot_4', 'slot_5'];
 export const ADMIN_EMAIL = 'mrhrabby24@gmail.com';
+export const STAFF_AUTH_DOMAIN = 'ahmads.warehouse';
+
+export function resolveLoginEmail(rawUserIdOrEmail: string): string {
+  const clean = rawUserIdOrEmail.trim().toLowerCase();
+  if (!clean) return '';
+  if (clean.includes('@')) return clean;
+  const idPart = clean.replace(/[^a-z0-9._-]/g, '');
+  if (idPart.length < 2) return '';
+  return `${idPart}@${STAFF_AUTH_DOMAIN}`;
+}
+
+export function formatDisplayLoginId(email: string): string {
+  const lower = (email || '').trim().toLowerCase();
+  const suffix = `@${STAFF_AUTH_DOMAIN}`;
+  return lower.endsWith(suffix) ? lower.slice(0, -suffix.length) : lower;
+}
 
 // Synchronized verbatim with firebase-blueprint.json & firestore.rules
 export const BLUEPRINT_LIMITS = {

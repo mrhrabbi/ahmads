@@ -16,6 +16,7 @@ import {
 } from './services/warehouseService';
 import {
   ADMIN_EMAIL,
+  formatDisplayLoginId,
   type Category,
   type DeliveryOrder,
   type DeliveryOrderItem,
@@ -141,8 +142,8 @@ function WarehouseApp() {
         const items = snap.docs.map((d) => d.data() as StockTransaction);
         items.sort((a, b) => {
           if (b.dateKey !== a.dateKey) return b.dateKey.localeCompare(a.dateKey);
-          const ta = a.createdAt?.toMillis?.() ?? 0;
-          const tb = b.createdAt?.toMillis?.() ?? 0;
+          const ta = a.createdAt?.toMillis?.() ?? Date.now();
+          const tb = b.createdAt?.toMillis?.() ?? Date.now();
           return tb - ta;
         });
         setTransactions(items);
@@ -187,8 +188,8 @@ function WarehouseApp() {
         const items = snap.docs.map((d) => d.data() as DeliveryOrder);
         items.sort((a, b) => {
           if (b.dateKey !== a.dateKey) return b.dateKey.localeCompare(a.dateKey);
-          const ta = a.createdAt?.toMillis?.() ?? 0;
-          const tb = b.createdAt?.toMillis?.() ?? 0;
+          const ta = a.createdAt?.toMillis?.() ?? Date.now();
+          const tb = b.createdAt?.toMillis?.() ?? Date.now();
           return tb - ta;
         });
         setDeliveryOrders(items);
@@ -323,7 +324,7 @@ function WarehouseApp() {
             <button
               type="button"
               onClick={() => signOut(auth)}
-              title={user.email || 'Sign out'}
+              title={user.email ? formatDisplayLoginId(user.email) : 'Sign out'}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
             >
               <LogOut className="w-3.5 h-3.5" />

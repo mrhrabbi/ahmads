@@ -1,5 +1,12 @@
-import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
+import { getApps, initializeApp } from 'firebase/app';
+import {
+  createUserWithEmailAndPassword,
+  getAuth,
+  GoogleAuthProvider,
+  signInWithEmailAndPassword,
+  signOut,
+  updateProfile,
+} from 'firebase/auth';
 import {
   doc,
   getDocFromServer,
@@ -33,6 +40,56 @@ export const db = createFirestoreInstance();
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+export async function provisionStaffCredential(params: {
+  authEmail: string;
+  password: string;
+  displayName: string;
+}): Promise<string> {
+  const secondaryApp =
+    getApps().find((a) => a.name === 'UserProvisioner') ||
+    initializeApp(firebaseConfig, 'UserProvisioner');
+  const secondaryAuth = getAuth(secondaryApp);
+
+  try {
+    const cred = await createUserWithEmailAndPassword(
+      secondaryAuth,
+      params.authEmail,
+      params.password,
+    );
+    if (params.displayName.trim()) {
+      await updateProfile(cred.user, { displayName: params.displayName.trim() });
+    }
+    return cred.user.uid;
+  } catch (err) {
+    const code = (err as { code?: string })?.code || '';
+    if (code === 'auth/email-already-in-use') {
+      try {
+        const existingCred = await signInWithEmailAndPassword(
+          secondaryAuth,
+          params.authEmail,
+          params.password,
+        );
+        return existingCred.user.uid;
+      } catch {
+        throw new Error(
+          'This User ID already exists with a different password. Use a new User ID or enter the existing password.',
+        );
+      }
+    }
+    if (code === 'auth/weak-password') {
+      throw new Error('Password must be at least 6 characters long.');
+    }
+    if (code === 'auth/operation-not-allowed') {
+      throw new Error(
+        'Email/Password sign-in is not enabled yet in Firebase Authentication Console.',
+      );
+    }
+    throw err instanceof Error ? err : new Error('Failed to create login credential.');
+  } finally {
+    await signOut(secondaryAuth).catch(() => {});
+  }
+}
 
 export enum OperationType {
   CREATE = 'create',

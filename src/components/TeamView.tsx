@@ -1,9 +1,20 @@
-import { ArrowLeft, Pencil, ShieldCheck, Trash2, UserPlus, Users, X } from 'lucide-react';
+import {
+  ArrowLeft,
+  Eye,
+  EyeOff,
+  Pencil,
+  ShieldCheck,
+  Trash2,
+  UserPlus,
+  Users,
+  X,
+} from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { removeTeamMemberSlot, saveTeamMemberSlot } from '../services/warehouseService';
 import {
   ADMIN_EMAIL,
   BLUEPRINT_LIMITS,
+  formatDisplayLoginId,
   type Language,
   type SlotId,
   type TeamMember,
@@ -30,9 +41,10 @@ export function TeamView({
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingSlotId, setEditingSlotId] = useState<SlotId | undefined>(undefined);
-  const [userCode, setUserCode] = useState('');
   const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
+  const [loginId, setLoginId] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [memberRole, setMemberRole] = useState<TeamRole>('operator');
   const [active, setActive] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -41,16 +53,19 @@ export function TeamView({
   const sortedMembers = [...teamMembers].sort((a, b) => {
     if (a.slotId === 'slot_1') return -1;
     if (b.slotId === 'slot_1') return 1;
-    return (a.userCode || a.name).localeCompare(b.userCode || b.name);
+    return formatDisplayLoginId(a.email).localeCompare(formatDisplayLoginId(b.email));
   });
 
   const activeCount = teamMembers.filter((m) => m.active).length;
+  const isEditingExisting = Boolean(editingSlotId);
+  const isGoogleEmailInput = loginId.trim().includes('@');
 
   const openAddModal = () => {
     setEditingSlotId(undefined);
-    setUserCode(`USR-${String(teamMembers.length + 1).padStart(2, '0')}`);
     setName('');
-    setEmail('');
+    setLoginId(`staff${String(teamMembers.length + 1).padStart(2, '0')}`);
+    setPassword('');
+    setShowPassword(false);
     setMemberRole('operator');
     setActive(true);
     setErrorMsg(null);
@@ -59,9 +74,10 @@ export function TeamView({
 
   const openEditModal = (member: TeamMember) => {
     setEditingSlotId(member.slotId);
-    setUserCode(member.userCode || (member.slotId === 'slot_1' ? 'ADMIN-01' : ''));
     setName(member.name);
-    setEmail(member.email);
+    setLoginId(formatDisplayLoginId(member.email));
+    setPassword('');
+    setShowPassword(false);
     setMemberRole(member.role);
     setActive(member.active);
     setErrorMsg(null);
@@ -76,9 +92,10 @@ export function TeamView({
     try {
       const updatedAllowed = await saveTeamMemberSlot({
         slotId: editingSlotId,
-        userCode,
+        userCode: loginId.includes('@') ? undefined : loginId,
+        email: loginId,
+        password,
         name,
-        email,
         role: memberRole,
         active,
         existingMembers: teamMembers,
@@ -133,8 +150,8 @@ export function TeamView({
             </h1>
             <p className="text-xs text-slate-500 mt-0.5">
               {isBn
-                ? `সকল ডেটা ${ADMIN_EMAIL}-এর অধীনে সংরক্ষিত থাকে। অ্যাসাইন করা User ID দিয়ে ইউজাররা রিয়েল-টাইমে লগইন করতে পারবেন।`
-                : `All warehouse data is recorded under ${ADMIN_EMAIL}. Assigned users log in with their assigned User ID for real-time access.`}
+                ? `সকল ডেটা ${ADMIN_EMAIL}-এর অধীনে রেকর্ড থাকে। Google ID ছাড়াই শুধু User ID ও পাসওয়ার্ড দিয়ে ইউজার যোগ করুন।`
+                : `All warehouse data is recorded under ${ADMIN_EMAIL}. Add users with a User ID & Password (no Google ID required).`}
             </p>
           </div>
         </div>
@@ -160,47 +177,51 @@ export function TeamView({
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
         {/* Mobile Cards */}
         <div className="divide-y divide-slate-100 lg:hidden">
-          {sortedMembers.map((member) => (
-            <div key={member.slotId} className="p-4 flex items-start justify-between gap-3">
-              <div className="min-w-0 space-y-1">
-                <div className="flex items-center gap-2 text-xs">
-                  <span className="font-mono font-semibold text-blue-700">
-                    {member.userCode || (member.slotId === 'slot_1' ? 'ADMIN-01' : member.slotId)}
-                  </span>
-                  <span aria-hidden="true">·</span>
-                  <span className="capitalize text-slate-600">{member.role}</span>
-                  <span aria-hidden="true">·</span>
-                  <span className={member.active ? 'text-emerald-700 font-semibold' : 'text-slate-400'}>
-                    {member.active ? (isBn ? 'সক্রিয়' : 'Active') : isBn ? 'নিষ্ক্রিয়' : 'Disabled'}
-                  </span>
+          {sortedMembers.map((member) => {
+            const displayId = formatDisplayLoginId(member.email);
+            return (
+              <div key={member.slotId} className="p-4 flex items-start justify-between gap-3">
+                <div className="min-w-0 space-y-1">
+                  <div className="flex items-center gap-2 text-xs">
+                    <span className="font-mono font-semibold text-blue-700">{displayId}</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="capitalize text-slate-600">{member.role}</span>
+                    <span aria-hidden="true">·</span>
+                    <span
+                      className={
+                        member.active ? 'text-emerald-700 font-semibold' : 'text-slate-400'
+                      }
+                    >
+                      {member.active ? (isBn ? 'সক্রিয়' : 'Active') : isBn ? 'নিষ্ক্রিয়' : 'Disabled'}
+                    </span>
+                  </div>
+                  <p className="text-sm font-semibold text-slate-900 truncate">{member.name}</p>
                 </div>
-                <p className="text-sm font-semibold text-slate-900 truncate">{member.name}</p>
-                <p className="text-xs font-mono text-slate-600 truncate">{member.email}</p>
-              </div>
 
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => openEditModal(member)}
-                  className="p-2 text-slate-500 hover:text-slate-900 border border-slate-200 rounded-lg"
-                  aria-label={`Edit ${member.name}`}
-                >
-                  <Pencil className="w-4 h-4" />
-                </button>
-                {member.slotId !== 'slot_1' && (
+                <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
-                    disabled={busy}
-                    onClick={() => handleRemove(member.slotId)}
-                    className="p-2 text-slate-400 hover:text-red-600 border border-slate-200 rounded-lg"
-                    aria-label={`Remove ${member.name}`}
+                    onClick={() => openEditModal(member)}
+                    className="p-2 text-slate-500 hover:text-slate-900 border border-slate-200 rounded-lg"
+                    aria-label={`Edit ${member.name}`}
                   >
-                    <Trash2 className="w-4 h-4" />
+                    <Pencil className="w-4 h-4" />
                   </button>
-                )}
+                  {member.slotId !== 'slot_1' && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => handleRemove(member.slotId)}
+                      className="p-2 text-slate-400 hover:text-red-600 border border-slate-200 rounded-lg"
+                      aria-label={`Remove ${member.name}`}
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
 
         {/* Desktop Table */}
@@ -208,62 +229,63 @@ export function TeamView({
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
-                <th className="py-3 px-6">{isBn ? 'ইউজার কোড' : 'User ID'}</th>
+                <th className="py-3 px-6">{isBn ? 'অ্যাসাইনড User ID' : 'Assigned User ID'}</th>
                 <th className="py-3 px-4">{isBn ? 'নাম' : 'Full Name'}</th>
-                <th className="py-3 px-4">{isBn ? 'লগইন ইমেইল (Assigned ID)' : 'Assigned Login ID (Email)'}</th>
                 <th className="py-3 px-4">{isBn ? 'রোল' : 'Role'}</th>
                 <th className="py-3 px-4">{isBn ? 'অবস্থা' : 'Status'}</th>
                 <th className="py-3 px-6 text-right">{isBn ? 'অ্যাকশন' : 'Actions'}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-sm">
-              {sortedMembers.map((member) => (
-                <tr key={member.slotId} className="hover:bg-slate-50">
-                  <td className="py-3.5 px-6 font-mono text-xs font-semibold text-blue-700 whitespace-nowrap">
-                    {member.userCode || (member.slotId === 'slot_1' ? 'ADMIN-01' : member.slotId)}
-                  </td>
-                  <td className="py-3.5 px-4 font-medium text-slate-900">
-                    {member.name}
-                    {member.slotId === 'slot_1' && (
-                      <span className="ml-2 text-[11px] font-semibold text-emerald-700">
-                        (Super Admin)
-                      </span>
-                    )}
-                  </td>
-                  <td className="py-3.5 px-4 font-mono text-xs text-slate-600">{member.email}</td>
-                  <td className="py-3.5 px-4 capitalize text-slate-700">{member.role}</td>
-                  <td className="py-3.5 px-4 text-xs font-semibold">
-                    {member.active ? (
-                      <span className="text-emerald-700">{isBn ? 'সক্রিয়' : 'Active'}</span>
-                    ) : (
-                      <span className="text-slate-400">{isBn ? 'নিষ্ক্রিয়' : 'Disabled'}</span>
-                    )}
-                  </td>
-                  <td className="py-3.5 px-6 text-right whitespace-nowrap">
-                    <div className="inline-flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => openEditModal(member)}
-                        className="p-1.5 text-slate-500 hover:text-slate-900"
-                        aria-label={`Edit ${member.name}`}
-                      >
-                        <Pencil className="w-3.5 h-3.5" />
-                      </button>
-                      {member.slotId !== 'slot_1' && (
+              {sortedMembers.map((member) => {
+                const displayId = formatDisplayLoginId(member.email);
+                return (
+                  <tr key={member.slotId} className="hover:bg-slate-50">
+                    <td className="py-3.5 px-6 font-mono text-xs font-semibold text-blue-700 whitespace-nowrap">
+                      {displayId}
+                    </td>
+                    <td className="py-3.5 px-4 font-medium text-slate-900">
+                      {member.name}
+                      {member.slotId === 'slot_1' && (
+                        <span className="ml-2 text-[11px] font-semibold text-emerald-700">
+                          (Super Admin)
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-3.5 px-4 capitalize text-slate-700">{member.role}</td>
+                    <td className="py-3.5 px-4 text-xs font-semibold">
+                      {member.active ? (
+                        <span className="text-emerald-700">{isBn ? 'সক্রিয়' : 'Active'}</span>
+                      ) : (
+                        <span className="text-slate-400">{isBn ? 'নিষ্ক্রিয়' : 'Disabled'}</span>
+                      )}
+                    </td>
+                    <td className="py-3.5 px-6 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-2">
                         <button
                           type="button"
-                          disabled={busy}
-                          onClick={() => handleRemove(member.slotId)}
-                          className="p-1.5 text-slate-400 hover:text-red-600"
-                          aria-label={`Remove ${member.name}`}
+                          onClick={() => openEditModal(member)}
+                          className="p-1.5 text-slate-500 hover:text-slate-900"
+                          aria-label={`Edit ${member.name}`}
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          <Pencil className="w-3.5 h-3.5" />
                         </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
+                        {member.slotId !== 'slot_1' && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleRemove(member.slotId)}
+                            className="p-1.5 text-slate-400 hover:text-red-600"
+                            aria-label={`Remove ${member.name}`}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -273,8 +295,8 @@ export function TeamView({
         <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
         <p>
           {isBn
-            ? `সব স্টক, স্টক ইন, ডেলিভারি অর্ডার ও রেকর্ড ${ADMIN_EMAIL} অ্যাকাউন্টের অধীনে স্থায়ীভাবে সংরক্ষিত হয়। এখানে যুক্ত ইউজাররা হোমপেজে লগইন অপশন থেকে তাদের অ্যাসাইনড User ID (ইমেইল) দিয়ে প্রবেশ করে সব তথ্য রিয়েল-টাইমে দেখতে ও কাজ করতে পারবেন।`
-            : `All stock, Stock In, delivery orders, and records stay permanently under ${ADMIN_EMAIL}. Users added here log in from the homepage using their assigned User ID (Google Email) to view and update everything in real time.`}
+            ? `সব স্টক, স্টক ইন, ডেলিভারি অর্ডার ও রেকর্ড ${ADMIN_EMAIL} অ্যাকাউন্টের অধীনে সংরক্ষিত থাকে। ইউজাররা হোমপেজ থেকে শুধু তাদের User ID ও পাসওয়ার্ড দিয়ে লগইন করে রিয়েল-টাইমে কাজ করতে পারবেন।`
+            : `All stock, Stock In, delivery orders, and records stay under ${ADMIN_EMAIL}. Staff log in from the homepage using their assigned User ID and Password with live real-time access.`}
         </p>
       </div>
 
@@ -309,52 +331,71 @@ export function TeamView({
             </div>
 
             <form onSubmit={handleSave} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    {isBn ? 'ইউজার ID কোড' : 'User ID Code'}
-                  </label>
-                  <input
-                    type="text"
-                    maxLength={BLUEPRINT_LIMITS.userCodeMax}
-                    value={userCode}
-                    onChange={(e) => setUserCode(e.target.value.toUpperCase())}
-                    placeholder="USR-02"
-                    className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    {isBn ? 'পুরো নাম' : 'Full Name'}
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    autoFocus
-                    maxLength={BLUEPRINT_LIMITS.userNameMax}
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="Staff Name"
-                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
-                  />
-                </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  {isBn ? 'পুরো নাম' : 'Full Name'}
+                </label>
+                <input
+                  type="text"
+                  required
+                  autoFocus
+                  maxLength={BLUEPRINT_LIMITS.userNameMax}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Staff Name"
+                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+                />
               </div>
 
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">
-                  {isBn ? 'অ্যাসাইনড লগইন ইমেইল ID' : 'Assigned Login User ID (Google Email)'}
+                  {isBn ? 'User ID (যেমন: staff01)' : 'Assigned User ID (e.g. staff01)'}
                 </label>
                 <input
-                  type="email"
+                  type="text"
                   required
-                  disabled={editingSlotId === 'slot_1'}
+                  disabled={isEditingExisting}
                   maxLength={BLUEPRINT_LIMITS.emailMax}
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value.toLowerCase())}
-                  placeholder="staff@gmail.com"
+                  value={loginId}
+                  onChange={(e) => setLoginId(e.target.value.toLowerCase().replace(/\s+/g, ''))}
+                  placeholder="staff01"
                   className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg disabled:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
+                {!isEditingExisting && (
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    {isBn
+                      ? 'Google ID ছাড়াই যেকোনো ছোট ID (যেমন: staff01, karim) দিতে পারবেন।'
+                      : 'Enter any short User ID (letters/numbers, no Google email needed).'}
+                  </p>
+                )}
               </div>
+
+              {editingSlotId !== 'slot_1' && !isGoogleEmailInput && !isEditingExisting && (
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    {isBn ? 'লগইন পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)' : 'Login Password (min 6 chars)'}
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      minLength={6}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="••••••"
+                      className="w-full pl-3 pr-10 py-2 text-sm font-mono border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((v) => !v)}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      className="p-1.5 text-slate-400 hover:text-slate-700 absolute right-1.5 top-1/2 -translate-y-1/2"
+                    >
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {editingSlotId !== 'slot_1' && (
                 <>

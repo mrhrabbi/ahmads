@@ -1,8 +1,19 @@
-import { signInWithPopup, signOut, type User } from 'firebase/auth';
-import { ArrowRight, Check, Copy, Lock, LogOut, ShieldAlert, UserCheck } from 'lucide-react';
+import { signInWithEmailAndPassword, signInWithPopup, signOut, type User } from 'firebase/auth';
+import {
+  ArrowRight,
+  Check,
+  Copy,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Lock,
+  LogOut,
+  ShieldAlert,
+  UserCheck,
+} from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { auth, googleProvider } from '../firebase';
-import { ADMIN_EMAIL, type Language } from '../types';
+import { ADMIN_EMAIL, formatDisplayLoginId, resolveLoginEmail, type Language } from '../types';
 
 interface AuthGateProps {
   lang: Language;
@@ -11,7 +22,9 @@ interface AuthGateProps {
 }
 
 export function AuthGate({ lang, onToggleLang, unauthorizedUser }: AuthGateProps) {
-  const [assignedId, setAssignedId] = useState('');
+  const [userIdInput, setUserIdInput] = useState('');
+  const [passwordInput, setPasswordInput] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isUnauthorizedDomain, setIsUnauthorizedDomain] = useState(false);
@@ -32,53 +45,86 @@ export function AuthGate({ lang, onToggleLang, unauthorizedUser }: AuthGateProps
     }
   };
 
-  const handleSignIn = async (e?: FormEvent) => {
-    e?.preventDefault();
-    setLoading(true);
+  const cleanInput = userIdInput.trim().toLowerCase();
+  const isGoogleLoginDetected =
+    cleanInput === ADMIN_EMAIL || cleanInput.endsWith('@gmail.com');
+
+  const handleLoginSubmit = async (e: FormEvent) => {
+    e.preventDefault();
     setErrorMsg(null);
     setIsUnauthorizedDomain(false);
 
-    const trimmedId = assignedId.trim().toLowerCase();
-    try {
-      if (trimmedId && trimmedId.includes('@')) {
-        googleProvider.setCustomParameters({
-          login_hint: trimmedId,
-          prompt: 'select_account',
-        });
-      } else {
-        googleProvider.setCustomParameters({
-          prompt: 'select_account',
-        });
-      }
+    if (!cleanInput) {
+      setErrorMsg(isBn ? 'সঠিক User ID লিখুন।' : 'Please enter your User ID.');
+      return;
+    }
 
-      const cred = await signInWithPopup(auth, googleProvider);
-      const signedEmail = (cred.user.email || '').trim().toLowerCase();
-      if (trimmedId && trimmedId.includes('@') && signedEmail !== trimmedId) {
-        await signOut(auth);
-        setErrorMsg(
-          isBn
-            ? `আপনি "${trimmedId}" দিয়ে লগইন করতে চেয়েছেন, কিন্তু "${signedEmail}" সিলেক্ট হয়েছে। অনুগ্রহ করে সঠিক অ্যাসাইনড ID দিয়ে লগইন করুন।`
-            : `Entered User ID (${trimmedId}) does not match the signed-in Google account (${signedEmail}). Please select your assigned ID.`,
-        );
+    if (isGoogleLoginDetected) {
+      setLoading(true);
+      try {
+        googleProvider.setCustomParameters({
+          prompt: 'select_account',
+          login_hint: cleanInput,
+        });
+        await signInWithPopup(auth, googleProvider);
+      } catch (err) {
+        const code = (err as { code?: string })?.code || '';
+        const msg = err instanceof Error ? err.message : String(err);
+        if (code === 'auth/unauthorized-domain' || msg.includes('auth/unauthorized-domain')) {
+          setIsUnauthorizedDomain(true);
+          setErrorMsg(
+            isBn
+              ? `এই ডোমেইনটি (${currentHost}) Firebase Authentication-এ অনুমোদিত নয়।`
+              : `This domain (${currentHost}) is not yet listed under Authorized Domains in Firebase Authentication.`,
+          );
+        } else if (code === 'auth/popup-blocked') {
+          setErrorMsg(
+            isBn
+              ? 'ব্রাউজার সাইন-ইন পপআপ ব্লক করেছে। পপআপ Allow করে আবার চেষ্টা করুন।'
+              : 'Sign-in popup was blocked by your browser. Please allow popups and try again.',
+          );
+        } else if (code !== 'auth/popup-closed-by-user') {
+          setErrorMsg(msg || 'Unable to complete Google sign-in.');
+        }
+      } finally {
+        setLoading(false);
       }
+      return;
+    }
+
+    const authEmail = resolveLoginEmail(cleanInput);
+    if (!authEmail) {
+      setErrorMsg(isBn ? 'সঠিক User ID লিখুন।' : 'Please enter your assigned User ID.');
+      return;
+    }
+    if (!passwordInput) {
+      setErrorMsg(isBn ? 'পাসওয়ার্ড লিখুন।' : 'Please enter your password.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      await signInWithEmailAndPassword(auth, authEmail, passwordInput);
     } catch (err) {
       const code = (err as { code?: string })?.code || '';
-      const msg = err instanceof Error ? err.message : String(err);
-      if (code === 'auth/unauthorized-domain' || msg.includes('auth/unauthorized-domain')) {
-        setIsUnauthorizedDomain(true);
+      if (
+        code === 'auth/invalid-credential' ||
+        code === 'auth/wrong-password' ||
+        code === 'auth/user-not-found'
+      ) {
         setErrorMsg(
           isBn
-            ? `এই ডোমেইনটি (${currentHost}) Firebase Authentication-এ অনুমোদিত নয়।`
-            : `This domain (${currentHost}) is not yet listed under Authorized Domains in Firebase Authentication.`,
+            ? 'User ID অথবা পাসওয়ার্ড সঠিক নয়।'
+            : 'Invalid User ID or password. Please check with admin.',
         );
-      } else if (code === 'auth/popup-blocked') {
+      } else if (code === 'auth/operation-not-allowed') {
         setErrorMsg(
           isBn
-            ? 'ব্রাউজার সাইন-ইন পপআপ ব্লক করেছে। পপআপ Allow করে আবার চেষ্টা করুন।'
-            : 'Sign-in popup was blocked by your browser. Please allow popups and try again.',
+            ? 'Firebase Console-এ Email/Password লগইন চালু নেই।'
+            : 'Email/Password sign-in is not enabled in Firebase Authentication Console.',
         );
-      } else if (code !== 'auth/popup-closed-by-user') {
-        setErrorMsg(msg || 'Unable to complete login. Please try again.');
+      } else {
+        setErrorMsg(err instanceof Error ? err.message : 'Unable to sign in.');
       }
     } finally {
       setLoading(false);
@@ -86,6 +132,7 @@ export function AuthGate({ lang, onToggleLang, unauthorizedUser }: AuthGateProps
   };
 
   if (unauthorizedUser) {
+    const shownId = formatDisplayLoginId(unauthorizedUser.email || '');
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4 sm:p-6">
         <div className="max-w-md w-full bg-white border border-slate-200 rounded-xl p-7 sm:p-8 space-y-5">
@@ -108,8 +155,8 @@ export function AuthGate({ lang, onToggleLang, unauthorizedUser }: AuthGateProps
             </h1>
             <p className="text-sm text-slate-600 leading-relaxed">
               {isBn
-                ? `আপনার আইডি (${unauthorizedUser.email}) এখনো সুপার অ্যাডমিন (${ADMIN_EMAIL}) দ্বারা অনুমোদিত হয়নি বা নিষ্ক্রিয় আছে। অনুগ্রহ করে সুপার অ্যাডমিনকে আপনার User ID যোগ করতে বলুন।`
-                : `Your ID (${unauthorizedUser.email}) is not active in the user list managed by Super Admin (${ADMIN_EMAIL}). Ask Super Admin to assign your User ID first.`}
+                ? `আপনার User ID (${shownId}) এখনো অ্যাডমিন দ্বারা অনুমোদিত হয়নি বা নিষ্ক্রিয় আছে।`
+                : `Your User ID (${shownId}) is disabled or not assigned yet.`}
             </p>
           </div>
 
@@ -119,7 +166,7 @@ export function AuthGate({ lang, onToggleLang, unauthorizedUser }: AuthGateProps
             className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap"
           >
             <LogOut className="w-4 h-4" />
-            <span>{isBn ? 'অন্য User ID দিয়ে লগইন' : 'Switch User ID'}</span>
+            <span>{isBn ? 'লগইনে ফিরে যান' : 'Back to Login'}</span>
           </button>
         </div>
       </div>
@@ -128,7 +175,7 @@ export function AuthGate({ lang, onToggleLang, unauthorizedUser }: AuthGateProps
 
   return (
     <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4 sm:p-6">
-      <div className="max-w-sm w-full bg-white border border-slate-200 rounded-xl p-6 sm:p-8 space-y-6">
+      <div className="max-w-sm w-full bg-white border border-slate-200 rounded-xl p-6 sm:p-8 space-y-5">
         <div className="flex items-center justify-between gap-3">
           <img
             src={logoSrc}
@@ -150,36 +197,62 @@ export function AuthGate({ lang, onToggleLang, unauthorizedUser }: AuthGateProps
           </button>
         </div>
 
-        <div className="space-y-1">
-          <h1 className="font-display text-xl font-bold text-slate-900 tracking-tight">
-            {isBn ? 'Ahmads Warehouse লগইন' : 'Ahmads Warehouse Login'}
-          </h1>
-          <p className="text-xs text-slate-500">
-            {isBn
-              ? 'সুপার অ্যাডমিন প্রদত্ত User ID (ইমেইল) দিয়ে লগইন করুন।'
-              : 'Sign in using your assigned User ID (Google Email).'}
-          </p>
-        </div>
+        <h1 className="font-display text-xl font-bold text-slate-900 tracking-tight">
+          {isBn ? 'Ahmads Warehouse লগইন' : 'Ahmads Warehouse Login'}
+        </h1>
 
-        <form onSubmit={handleSignIn} className="space-y-4">
+        <form onSubmit={handleLoginSubmit} className="space-y-3.5">
           <div>
             <label
-              htmlFor="assigned-user-id-input"
-              className="flex items-center gap-1.5 text-xs font-medium text-slate-700 mb-1.5"
+              htmlFor="staff-userid-input"
+              className="flex items-center gap-1.5 text-xs font-medium text-slate-700 mb-1"
             >
               <UserCheck className="w-3.5 h-3.5 text-blue-700" />
-              <span>{isBn ? 'অ্যাসাইনড User ID (ইমেইল)' : 'Assigned User ID (Email)'}</span>
+              <span>{isBn ? 'ইউজার ID (User ID)' : 'User ID'}</span>
             </label>
             <input
-              id="assigned-user-id-input"
-              type="email"
-              value={assignedId}
-              onChange={(e) => setAssignedId(e.target.value)}
-              placeholder="user@gmail.com"
-              autoComplete="email"
+              id="staff-userid-input"
+              type="text"
+              required
+              autoComplete="username"
+              value={userIdInput}
+              onChange={(e) => setUserIdInput(e.target.value.replace(/\s+/g, ''))}
+              placeholder="User ID"
               className="w-full px-3 py-2.5 text-sm font-mono border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
             />
           </div>
+
+          {!isGoogleLoginDetected && (
+            <div>
+              <label
+                htmlFor="staff-password-input"
+                className="flex items-center gap-1.5 text-xs font-medium text-slate-700 mb-1"
+              >
+                <KeyRound className="w-3.5 h-3.5 text-blue-700" />
+                <span>{isBn ? 'পাসওয়ার্ড' : 'Password'}</span>
+              </label>
+              <div className="relative">
+                <input
+                  id="staff-password-input"
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  autoComplete="current-password"
+                  value={passwordInput}
+                  onChange={(e) => setPasswordInput(e.target.value)}
+                  placeholder="••••••"
+                  className="w-full pl-3 pr-10 py-2.5 text-sm font-mono border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="p-1.5 text-slate-400 hover:text-slate-700 absolute right-1.5 top-1/2 -translate-y-1/2"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+          )}
 
           {errorMsg && (
             <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800 space-y-2">
@@ -230,8 +303,8 @@ export function AuthGate({ lang, onToggleLang, unauthorizedUser }: AuthGateProps
                   ? 'লগইন হচ্ছে...'
                   : 'Signing in...'
                 : isBn
-                  ? 'লগইন করুন'
-                  : 'Login with Google'}
+                  ? 'লগইন'
+                  : 'Login'}
             </span>
             <ArrowRight className="w-4 h-4" />
           </button>

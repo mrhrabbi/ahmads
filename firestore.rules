@@ -27,20 +27,26 @@ service cloud.firestore {
       return slotId is string && slotId.size() >= 1 && slotId.size() <= 64 && slotId.matches('^(slot_[1-5]|usr_[a-zA-Z0-9_\\-]+)$');
     }
 
-    function isSignedIn() {
-      return request.auth != null &&
-        request.auth.token.email_verified == true &&
-        request.auth.token.email is string &&
-        request.auth.token.email.size() >= 5 &&
-        request.auth.token.email.size() <= 120;
-    }
-
     function userEmail() {
       return request.auth.token.email.lower();
     }
 
+    function isSignedIn() {
+      return request.auth != null &&
+        request.auth.token.email is string &&
+        request.auth.token.email.size() >= 5 &&
+        request.auth.token.email.size() <= 120 && (
+          request.auth.token.email_verified == true ||
+          (request.auth.token.firebase.sign_in_provider == 'password' && userEmail().matches('^[a-z0-9._\\-]+@ahmads\\.warehouse$'))
+        );
+    }
+
     function isAdmin() {
-      return isSignedIn() && userEmail() == 'mrhrabby24@gmail.com';
+      return request.auth != null &&
+        request.auth.token.firebase.sign_in_provider == 'google.com' &&
+        request.auth.token.email_verified == true &&
+        request.auth.token.email is string &&
+        userEmail() == 'mrhrabby24@gmail.com';
     }
 
     function isAuthorizedTeam() {
@@ -254,6 +260,7 @@ service cloud.firestore {
       allow create: if isSignedIn() &&
         isValidUid(userId) &&
         request.auth.uid == userId &&
+        isAuthorizedTeam() &&
         isValidUserProfile(incoming()) &&
         incoming().uid == userId &&
         incoming().email == userEmail() &&

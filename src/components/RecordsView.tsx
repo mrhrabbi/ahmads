@@ -1,6 +1,6 @@
 import { ArrowLeft, Download, History, Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import type { Language, Outlet, StockTransaction } from '../types';
+import { formatDisplayLoginId, type Language, type Outlet, type StockTransaction } from '../types';
 import { exportTransactionsCsv } from '../utils/export';
 
 interface RecordsViewProps {
@@ -265,7 +265,9 @@ export function RecordsView({
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap">
                       <p className="text-xs font-medium text-slate-800">{tx.performedByName}</p>
-                      <p className="text-[11px] font-mono text-slate-400">{tx.performedByEmail}</p>
+                      <p className="text-[11px] font-mono text-slate-400">
+                        {formatDisplayLoginId(tx.performedByEmail)}
+                      </p>
                     </td>
                     <td className="py-3 px-6 text-xs text-slate-500 max-w-xs truncate">
                       {tx.note || '—'}

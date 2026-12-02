@@ -1,5 +1,5 @@
 import { jsPDF } from 'jspdf';
-import type { DeliveryOrder, DeliveryOrderItem, Language } from '../types';
+import { formatDisplayLoginId, type DeliveryOrder, type DeliveryOrderItem, type Language } from '../types';
 
 const PAGE_W = 1240;
 const PAGE_H = 1754; // Exact A4 aspect ratio (1 : 1.4145)
@@ -178,7 +178,11 @@ async function renderOrderA4Canvases(
       ctx.fillStyle = '#0F172A';
       ctx.font = `600 17px ${fontBody}`;
       ctx.fillText(
-        fitText(ctx, `${order.assignedName} (${order.assignedEmail})`, CONTENT_W / 2 - 40),
+        fitText(
+          ctx,
+          `${order.assignedName} (${formatDisplayLoginId(order.assignedEmail)})`,
+          CONTENT_W / 2 - 40,
+        ),
         leftX,
         y + 130,
       );
@@ -201,7 +205,11 @@ async function renderOrderA4Canvases(
       ctx.fillStyle = '#0F172A';
       ctx.font = `600 16px ${fontBody}`;
       ctx.fillText(
-        fitText(ctx, `${order.createdByName} (${order.createdByEmail})`, CONTENT_W / 2 - 40),
+        fitText(
+          ctx,
+          `${order.createdByName} (${formatDisplayLoginId(order.createdByEmail)})`,
+          CONTENT_W / 2 - 40,
+        ),
         rightX,
         y + 56,
       );
@@ -213,7 +221,11 @@ async function renderOrderA4Canvases(
       ctx.fillStyle = '#0F172A';
       ctx.font = `600 16px ${fontBody}`;
       ctx.fillText(
-        fitText(ctx, `${order.updatedByName} (${order.updatedByEmail})`, CONTENT_W / 2 - 40),
+        fitText(
+          ctx,
+          `${order.updatedByName} (${formatDisplayLoginId(order.updatedByEmail)})`,
+          CONTENT_W / 2 - 40,
+        ),
         rightX,
         y + 130,
       );

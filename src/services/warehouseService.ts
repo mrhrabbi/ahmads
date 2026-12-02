@@ -13,10 +13,12 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { db, handleFirestoreError, OperationType, provisionStaffCredential } from '../firebase';
 import {
   ADMIN_EMAIL,
   BLUEPRINT_LIMITS,
+  resolveLoginEmail,
+  STAFF_AUTH_DOMAIN,
   type Category,
   type DeliveryOrder,
   type DeliveryOrderItem,
@@ -49,30 +51,47 @@ export function normalizeAllowedEmails(emails: string[]): string[] {
   return Array.from(set).slice(0, BLUEPRINT_LIMITS.maxTeamSize);
 }
 
-export async function syncUserAndTeamOnSignIn(user: User): Promise<{
-  authorized: boolean;
-  role: TeamRole;
-  allowedEmails: string[];
-}> {
-  const email = (user.email || '').trim().toLowerCase();
-  const isAdminUser = email === ADMIN_EMAIL;
+async function getLiveAllowedEmails(fallback: string[]): Promise<string[]> {
+  try {
+    const slot1Snap = await getDoc(doc(db, 'teamMembers', 'slot_1'));
+    if (slot1Snap.exists()) {
+      const data = slot1Snap.data() as Partial<TeamMember>;
+      if (Array.isArray(data.allowedEmails) && data.allowedEmails.length > 0) {
+        return normalizeAllowedEmails([...data.allowedEmails, ...fallback]);
+      }
+    }
+  } catch {
+    // Fall back to provided allowedEmails if slot_1 lookup fails transiently
+  }
+  return normalizeAllowedEmails(fallback);
+}
 
-  // Ensure user profile doc exists
-  const userRef = doc(db, 'users', user.uid);
+async function upsertUserProfile(params: {
+  user: User;
+  email: string;
+  role: TeamRole;
+  fallbackName?: string;
+}): Promise<void> {
+  const userRef = doc(db, 'users', params.user.uid);
   try {
     const userSnap = await getDoc(userRef);
-    const displayName = (user.displayName || email.split('@')[0] || 'Warehouse User')
+    const displayName = (
+      params.user.displayName ||
+      params.fallbackName ||
+      params.email.split('@')[0] ||
+      'Warehouse User'
+    )
       .trim()
       .slice(0, BLUEPRINT_LIMITS.userNameMax);
-    const photoURL = (user.photoURL || '').slice(0, 500);
+    const photoURL = (params.user.photoURL || '').slice(0, 500);
 
     if (!userSnap.exists()) {
       await setDoc(userRef, {
-        uid: user.uid,
-        email,
+        uid: params.user.uid,
+        email: params.email,
         displayName,
         photoURL,
-        role: isAdminUser ? 'admin' : 'operator',
+        role: params.role,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -84,12 +103,21 @@ export async function syncUserAndTeamOnSignIn(user: User): Promise<{
       });
     }
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `users/${user.uid}`);
+    handleFirestoreError(error, OperationType.WRITE, `users/${params.user.uid}`);
   }
+}
 
-  // Bootstrap Admin slot_1 if missing
+export async function syncUserAndTeamOnSignIn(user: User): Promise<{
+  authorized: boolean;
+  role: TeamRole;
+  allowedEmails: string[];
+}> {
+  const email = (user.email || '').trim().toLowerCase();
+  const isAdminUser = email === ADMIN_EMAIL;
   const slot1Ref = doc(db, 'teamMembers', 'slot_1');
+
   if (isAdminUser) {
+    await upsertUserProfile({ user, email, role: 'admin', fallbackName: 'Warehouse Admin' });
     try {
       const slot1Snap = await getDoc(slot1Ref);
       if (!slot1Snap.exists()) {
@@ -129,7 +157,7 @@ export async function syncUserAndTeamOnSignIn(user: User): Promise<{
     }
   }
 
-  // Non-admin: check slot_1 allowedEmails and link UID to active matching team doc
+  // Non-admin: check slot_1 allowedEmails & active team doc BEFORE writing /users/{uid}
   try {
     const slot1Snap = await getDoc(slot1Ref);
     if (!slot1Snap.exists()) {
@@ -145,11 +173,13 @@ export async function syncUserAndTeamOnSignIn(user: User): Promise<{
       query(collection(db, 'teamMembers'), where('allowedEmails', 'array-contains', email)),
     );
     let matchedRole: TeamRole = 'operator';
+    let matchedName = '';
     let foundActive = false;
     for (const d of teamSnap.docs) {
       const member = d.data() as TeamMember;
       if (member.email === email && member.active) {
         matchedRole = member.role;
+        matchedName = member.name;
         foundActive = true;
         if (member.uid !== user.uid) {
           await updateDoc(doc(db, 'teamMembers', d.id), {
@@ -163,9 +193,10 @@ export async function syncUserAndTeamOnSignIn(user: User): Promise<{
     if (!foundActive) {
       return { authorized: false, role: 'operator', allowedEmails };
     }
+
+    await upsertUserProfile({ user, email, role: 'operator', fallbackName: matchedName });
     return { authorized: true, role: matchedRole, allowedEmails };
   } catch (error) {
-    // Permission denied means user is not on the authorized team roster
     if (error instanceof Error && error.message.toLowerCase().includes('permission')) {
       return { authorized: false, role: 'operator', allowedEmails: [ADMIN_EMAIL] };
     }
@@ -194,12 +225,13 @@ export async function createCategory(params: {
   }
 
   try {
+    const liveAllowed = await getLiveAllowedEmails(params.allowedEmails);
     await setDoc(doc(db, 'categories', id), {
       id,
       name: cleanName,
       code: cleanCode,
       description: cleanDesc,
-      allowedEmails: normalizeAllowedEmails(params.allowedEmails),
+      allowedEmails: liveAllowed,
       createdBy: params.uid,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -256,7 +288,7 @@ export async function findOrCreateCategory(params: {
       baseCode.length >= 2 ? baseCode : `CAT${Date.now().toString(36).toUpperCase().slice(-3)}`;
 
     const id = makeSafeId('cat');
-    const emails = normalizeAllowedEmails(params.allowedEmails);
+    const emails = await getLiveAllowedEmails(params.allowedEmails);
     await setDoc(doc(db, 'categories', id), {
       id,
       name: cleanName,
@@ -343,6 +375,7 @@ export async function createOutlet(params: {
   }
 
   try {
+    const liveAllowed = await getLiveAllowedEmails(params.allowedEmails);
     await setDoc(doc(db, 'outlets', id), {
       id,
       name: cleanName,
@@ -350,7 +383,7 @@ export async function createOutlet(params: {
       location: cleanLocation,
       contactPerson: cleanContact,
       active: params.active,
-      allowedEmails: normalizeAllowedEmails(params.allowedEmails),
+      allowedEmails: liveAllowed,
       createdBy: params.uid,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -429,6 +462,7 @@ export async function createProduct(params: {
   }
 
   try {
+    const liveAllowed = await getLiveAllowedEmails(params.allowedEmails);
     await setDoc(doc(db, 'products', id), {
       id,
       sku: cleanSku,
@@ -439,7 +473,7 @@ export async function createProduct(params: {
       currentStock: Math.max(0, Number(params.currentStock) || 0),
       minStockThreshold: Math.max(0, Number(params.minStockThreshold) || 0),
       unitCost: Math.max(0, Number(params.unitCost) || 0),
-      allowedEmails: normalizeAllowedEmails(params.allowedEmails),
+      allowedEmails: liveAllowed,
       createdBy: params.uid,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -506,12 +540,13 @@ export async function ensureDefaultCategory(params: {
     if (snap.exists()) {
       return snap.data() as Category;
     }
+    const liveAllowed = await getLiveAllowedEmails(params.allowedEmails);
     const payload = {
       id,
       name: 'General',
       code: 'GEN',
       description: 'Default warehouse stock category',
-      allowedEmails: normalizeAllowedEmails(params.allowedEmails),
+      allowedEmails: liveAllowed,
       createdBy: params.uid,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -522,7 +557,7 @@ export async function ensureDefaultCategory(params: {
       name: 'General',
       code: 'GEN',
       description: 'Default warehouse stock category',
-      allowedEmails: normalizeAllowedEmails(params.allowedEmails),
+      allowedEmails: liveAllowed,
       createdBy: params.uid,
     };
   } catch (error) {
@@ -787,6 +822,7 @@ export async function recordStockMovement(params: {
   const txRef = doc(db, 'transactions', txId);
 
   try {
+    const liveAllowed = await getLiveAllowedEmails(params.allowedEmails);
     await runTransaction(db, async (transaction) => {
       const productSnap = await transaction.get(productRef);
       if (!productSnap.exists()) {
@@ -829,7 +865,7 @@ export async function recordStockMovement(params: {
         performedByName: params.performedByName.trim().slice(0, BLUEPRINT_LIMITS.userNameMax) || 'Staff',
         performedByEmail: params.performedByEmail.trim().toLowerCase().slice(0, BLUEPRINT_LIMITS.emailMax),
         allowedEmails: normalizeAllowedEmails([
-          ...params.allowedEmails,
+          ...liveAllowed,
           ...(product.allowedEmails || []),
         ]),
         createdAt: serverTimestamp(),
@@ -872,6 +908,7 @@ export async function upsertOutletDispatchItem(params: {
         updatedAt: serverTimestamp(),
       });
     } else {
+      const liveAllowed = await getLiveAllowedEmails(params.allowedEmails);
       await setDoc(ref, {
         id,
         outletId: params.outlet.id,
@@ -880,7 +917,7 @@ export async function upsertOutletDispatchItem(params: {
         productName: params.product.name.slice(0, BLUEPRINT_LIMITS.productNameMax),
         unit: params.product.unit.slice(0, BLUEPRINT_LIMITS.productUnitMax),
         defaultQty: qty,
-        allowedEmails: normalizeAllowedEmails(params.allowedEmails),
+        allowedEmails: liveAllowed,
         createdBy: params.uid,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -936,6 +973,7 @@ export async function recordOutletBatchStockOut(params: {
     .slice(0, BLUEPRINT_LIMITS.emailMax);
 
   try {
+    const liveAllowed = await getLiveAllowedEmails(params.allowedEmails);
     await runTransaction(db, async (transaction) => {
       // Phase 1: Read all product documents before any writes
       const snapshots: Array<{
@@ -995,7 +1033,7 @@ export async function recordOutletBatchStockOut(params: {
           performedByName: cleanPerformerName,
           performedByEmail: cleanPerformerEmail,
           allowedEmails: normalizeAllowedEmails([
-            ...params.allowedEmails,
+            ...liveAllowed,
             ...(product.allowedEmails || []),
           ]),
           createdAt: serverTimestamp(),
@@ -1062,6 +1100,7 @@ export async function createDeliveryOrder(params: {
     cleanPerformerEmail;
 
   try {
+    const liveAllowed = await getLiveAllowedEmails(params.allowedEmails);
     await runTransaction(db, async (transaction) => {
       const snapshots: Array<{
         productId: string;
@@ -1071,7 +1110,7 @@ export async function createDeliveryOrder(params: {
       }> = [];
 
       let totalQty = 0;
-      const allAllowedSet = new Set<string>(params.allowedEmails);
+      const allAllowedSet = new Set<string>(liveAllowed);
 
       for (const [productId, qty] of entries) {
         const productRef = doc(db, 'products', productId);
@@ -1625,20 +1664,23 @@ export async function saveTeamMemberSlot(params: {
   slotId?: SlotId;
   userCode?: string;
   email: string;
+  password?: string;
   name: string;
   role: TeamRole;
   active: boolean;
   existingMembers: TeamMember[];
 }): Promise<string[]> {
-  const cleanEmail = params.email.trim().toLowerCase().slice(0, BLUEPRINT_LIMITS.emailMax);
+  const cleanEmail = resolveLoginEmail(params.email).slice(0, BLUEPRINT_LIMITS.emailMax);
   const cleanName = params.name.trim().slice(0, BLUEPRINT_LIMITS.userNameMax);
   const slotId =
     params.slotId && params.slotId.trim()
       ? params.slotId.trim()
       : makeSafeId('usr');
+  const isNewUser = !params.existingMembers.some((m) => m.slotId === slotId);
+  const isStaffPasswordAccount = cleanEmail.endsWith(`@${STAFF_AUTH_DOMAIN}`);
 
-  const rawCode = (params.userCode || '')
-    .trim()
+  const rawCodeInput = params.userCode?.trim() || (isStaffPasswordAccount ? cleanEmail.split('@')[0] : '');
+  const rawCode = rawCodeInput
     .toUpperCase()
     .replace(/[^A-Z0-9_-]/g, '')
     .slice(0, BLUEPRINT_LIMITS.userCodeMax);
@@ -1650,21 +1692,32 @@ export async function saveTeamMemberSlot(params: {
         : `USR-${String(params.existingMembers.length + 1).padStart(2, '0')}`;
 
   if (!BLUEPRINT_LIMITS.emailPattern.test(cleanEmail) || !cleanName) {
-    throw new Error('Please enter a valid Google email ID and full name.');
+    throw new Error('Please enter a valid User ID (at least 2 characters) and full name.');
   }
 
   const duplicate = params.existingMembers.find(
     (m) => m.email.toLowerCase() === cleanEmail && m.slotId !== slotId,
   );
   if (duplicate) {
-    throw new Error(`This email (${cleanEmail}) is already assigned to ${duplicate.name}.`);
+    throw new Error(`This User ID is already assigned to ${duplicate.name}.`);
   }
 
-  if (
-    !params.existingMembers.some((m) => m.slotId === slotId) &&
-    params.existingMembers.length >= BLUEPRINT_LIMITS.maxTeamSize
-  ) {
+  if (isNewUser && params.existingMembers.length >= BLUEPRINT_LIMITS.maxTeamSize) {
     throw new Error(`Maximum ${BLUEPRINT_LIMITS.maxTeamSize} team users allowed.`);
+  }
+
+  const cleanPassword = (params.password || '').trim();
+  if (isNewUser && isStaffPasswordAccount && cleanPassword.length < 6) {
+    throw new Error('Please set a password of at least 6 characters for this User ID.');
+  }
+
+  let provisionedUid: string | undefined;
+  if (slotId !== 'slot_1' && cleanPassword.length >= 6 && (isNewUser || isStaffPasswordAccount)) {
+    provisionedUid = await provisionStaffCredential({
+      authEmail: cleanEmail,
+      password: cleanPassword,
+      displayName: cleanName,
+    });
   }
 
   const nextMap = new Map<SlotId, { email: string; active: boolean }>();
@@ -1691,6 +1744,7 @@ export async function saveTeamMemberSlot(params: {
         name: cleanName,
         role: slotId === 'slot_1' ? 'admin' : params.role,
         active: slotId === 'slot_1' ? true : params.active,
+        ...(provisionedUid ? { uid: provisionedUid } : {}),
         allowedEmails: nextAllowedEmails,
         updatedAt: serverTimestamp(),
       });
@@ -1702,6 +1756,7 @@ export async function saveTeamMemberSlot(params: {
         name: cleanName,
         role: slotId === 'slot_1' ? 'admin' : params.role,
         active: slotId === 'slot_1' ? true : params.active,
+        ...(provisionedUid ? { uid: provisionedUid } : {}),
         allowedEmails: nextAllowedEmails,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),

@@ -16,6 +16,7 @@ import {
 } from '../services/warehouseService';
 import {
   BLUEPRINT_LIMITS,
+  formatDisplayLoginId,
   type Category,
   type DeliveryOrder,
   type DeliveryOrderItem,
@@ -356,8 +357,12 @@ export function OutletStockOutView({
 
     setSubmitting(true);
     try {
-      const performerName = user.displayName || user.email?.split('@')[0] || 'Staff';
-      const performerEmail = (user.email || '').toLowerCase();
+      const performerEmail = (user.email || '').trim().toLowerCase();
+      const matchedMember = teamMembers.find(
+        (m) => m.email.trim().toLowerCase() === performerEmail,
+      );
+      const performerName =
+        matchedMember?.name || user.displayName || user.email?.split('@')[0] || 'Staff';
 
       if (mode === 'edit' && editingOrder) {
         await updateDeliveryOrder({
@@ -542,7 +547,7 @@ export function OutletStockOutView({
               >
                 {assignableUsers.map((u) => (
                   <option key={u.email} value={u.email}>
-                    {u.name} ({u.email})
+                    {u.name} ({formatDisplayLoginId(u.email)})
                   </option>
                 ))}
               </select>
@@ -915,7 +920,7 @@ export function OutletStockOutView({
                 </p>
                 <p className="text-slate-500">
                   {isBn ? 'দায়িত্বপ্রাপ্ত ইউজার:' : 'Assigned:'} {selectedAssignee.name} (
-                  {selectedAssignee.email})
+                  {formatDisplayLoginId(selectedAssignee.email)})
                 </p>
               </div>
 
