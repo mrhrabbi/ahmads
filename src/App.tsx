@@ -9,6 +9,7 @@ import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButto
 import { auth, db, handleFirestoreError, OperationType, testConnection } from './firebase';
 import {
   ensureAhmadsOutlets,
+  ensureFrozenCategoryAndItems,
   normalizeAllowedEmails,
   seedSampleWarehouseData,
   syncUserAndTeamOnSignIn,
@@ -45,6 +46,7 @@ function WarehouseApp() {
   const [teamMembers, setTeamMembers] = useState<TeamMember[]>([]);
   const [logoSrc, setLogoSrc] = useState('https://ahmads.com.my/ahmads-logo-v2.png');
   const seededOutletsRef = useRef(false);
+  const seededFrozenRef = useRef(false);
 
   useEffect(() => {
     testConnection();
@@ -54,6 +56,7 @@ function WarehouseApp() {
     const unsub = onAuthStateChanged(auth, async (nextUser) => {
       if (!nextUser) {
         seededOutletsRef.current = false;
+        seededFrozenRef.current = false;
         setUser(null);
         setAuthorized(false);
         setAuthReady(true);
@@ -186,16 +189,29 @@ function WarehouseApp() {
 
   useEffect(() => {
     if (!authReady || !user || !authorized) return;
-    const isAdminUser = (user.email || '').trim().toLowerCase() === ADMIN_EMAIL;
-    if (!isAdminUser || seededOutletsRef.current) return;
+    const email = (user.email || '').trim().toLowerCase();
+    const isAdminUser = email === ADMIN_EMAIL;
 
-    seededOutletsRef.current = true;
-    ensureAhmadsOutlets({
-      uid: user.uid,
-      allowedEmails,
-    }).catch(() => {
-      seededOutletsRef.current = false;
-    });
+    if (isAdminUser && !seededOutletsRef.current) {
+      seededOutletsRef.current = true;
+      ensureAhmadsOutlets({
+        uid: user.uid,
+        allowedEmails,
+      }).catch(() => {
+        seededOutletsRef.current = false;
+      });
+    }
+
+    if (!seededFrozenRef.current && email) {
+      seededFrozenRef.current = true;
+      ensureFrozenCategoryAndItems({
+        uid: user.uid,
+        userEmail: email,
+        allowedEmails,
+      }).catch(() => {
+        seededFrozenRef.current = false;
+      });
+    }
   }, [authReady, user, authorized, allowedEmails]);
 
   const handleLoadSampleData = async () => {

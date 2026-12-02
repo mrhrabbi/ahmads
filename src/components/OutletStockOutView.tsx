@@ -519,6 +519,9 @@ export function OutletStockOutView({
                             <div className="flex items-start justify-between gap-3">
                               <div className="min-w-0">
                                 <p className="text-sm font-medium text-slate-900 truncate">
+                                  <span className="font-mono text-xs text-slate-500 mr-1.5">
+                                    {prod.sku}
+                                  </span>
                                   {prod.name}
                                 </p>
                                 <p className="text-xs text-slate-500 font-mono tabular-nums mt-0.5">
@@ -611,6 +614,9 @@ export function OutletStockOutView({
                             return (
                               <tr key={row.id} className="hover:bg-slate-50">
                                 <td className="py-2.5 px-6 font-medium text-slate-900">
+                                  <span className="font-mono text-xs text-slate-500 mr-2">
+                                    {prod.sku}
+                                  </span>
                                   {prod.name}
                                 </td>
                                 <td className="py-2.5 px-4 text-right font-mono tabular-nums text-slate-700 whitespace-nowrap">
@@ -697,7 +703,7 @@ export function OutletStockOutView({
                     >
                       {selectableProducts.map((p) => (
                         <option key={p.id} value={p.id}>
-                          {p.name} ({p.currentStock} {p.unit})
+                          {p.sku} · {p.name} ({p.currentStock} {p.unit})
                         </option>
                       ))}
                     </select>

@@ -450,6 +450,124 @@ export async function ensureDefaultCategory(params: {
   }
 }
 
+export const FROZEN_CATEGORY_SPEC = {
+  id: 'cat_frozen',
+  name: 'Frozen',
+  code: 'FRZ',
+  description: 'Fresh Food / Frozen Food (Contena B)',
+} as const;
+
+export const FROZEN_DEFAULT_ITEMS: ReadonlyArray<{
+  id: string;
+  sku: string;
+  name: string;
+  unit: string;
+  currentStock: number;
+}> = [
+  { id: 'prd_fr_007', sku: 'FR-007', name: 'MC CHICKEN PATTY (SHAPED)', unit: 'ctn', currentStock: 0 },
+  { id: 'prd_fr_009', sku: 'FR-009', name: 'BEEF PATTY', unit: 'ctn', currentStock: 0 },
+  { id: 'prd_fr_058', sku: 'FR-058', name: 'MEAT/BEEF BURGER SAUSAGE (NEW)', unit: 'ctn', currentStock: 2 },
+  { id: 'prd_fr_059', sku: 'FR-059', name: 'CRISPY CHICKEN BURGER (NEW)', unit: 'ctn', currentStock: 33 },
+  { id: 'prd_fr_041', sku: 'FR-041', name: "CHICKEN SAUSAGE (MAD'S SAUSAGE)", unit: 'ctn', currentStock: 25 },
+  { id: 'prd_fr_019', sku: 'FR-019', name: 'NUGGET', unit: 'ctn', currentStock: 0 },
+  { id: 'prd_fr_027', sku: 'FR-027', name: 'SESAME BUN', unit: 'pack', currentStock: 18 },
+  { id: 'prd_fr_030', sku: 'FR-030', name: 'BUBUR', unit: 'pack', currentStock: 18 },
+  { id: 'prd_fr_032', sku: 'FR-032', name: 'SAMBAL NASI LEMAK', unit: 'pack', currentStock: 0 },
+  { id: 'prd_fr_033', sku: 'FR-033', name: 'SPECIAL SAUCE (BIG MAC)', unit: 'pack', currentStock: 13 },
+  { id: 'prd_fr_037', sku: 'FR-037', name: 'CHEESE SLICE', unit: 'ctn', currentStock: 0 },
+  { id: 'prd_fr_054', sku: 'FR-054', name: 'SAMBAL GEPUK (1 KG)', unit: 'pack', currentStock: 0 },
+  { id: 'prd_fr_044', sku: 'FR-044', name: 'SAMBAL GEPUK (500G)', unit: 'pack', currentStock: 0 },
+  { id: 'prd_fr_045', sku: 'FR-045', name: 'KACANG GAJUS (500G)', unit: 'pack', currentStock: 24 },
+  { id: 'prd_fr_055', sku: 'FR-055', name: 'KACANG GAJUS (1 KG)', unit: 'pack', currentStock: 0 },
+  { id: 'prd_fr_046', sku: 'FR-046', name: 'SUP COLAGEN (500G)', unit: 'pack', currentStock: 0 },
+  { id: 'prd_fr_050', sku: 'FR-050', name: 'BRISKET STRIP (500G)', unit: 'pack', currentStock: 16 },
+  { id: 'prd_fr_051', sku: 'FR-051', name: 'MC CAIN SHOESTRING (FRIES)', unit: 'ctn', currentStock: 0 },
+  { id: 'prd_fr_052', sku: 'FR-052', name: 'MC CAIN WEDGES', unit: 'ctn', currentStock: 0 },
+  { id: 'prd_fr_053', sku: 'FR-053', name: 'MC CAIN MASHED POTATO', unit: 'ctn', currentStock: 0 },
+  { id: 'prd_fr_056', sku: 'FR-056', name: 'SPECIAL DIP SAUCE (1 KG)', unit: 'pack', currentStock: 12 },
+  { id: 'prd_fr_057', sku: 'FR-057', name: 'COOKED CHICKEN POPCORN (500G)', unit: 'pack', currentStock: 0 },
+];
+
+export async function ensureFrozenCategoryAndItems(params: {
+  uid: string;
+  userEmail: string;
+  allowedEmails: string[];
+}): Promise<number> {
+  const cleanEmails = normalizeAllowedEmails(params.allowedEmails);
+  const cleanUserEmail = params.userEmail.trim().toLowerCase();
+  const isAdminUser = cleanUserEmail === ADMIN_EMAIL;
+
+  try {
+    const catRef = doc(db, 'categories', FROZEN_CATEGORY_SPEC.id);
+    const catSnap = await getDoc(catRef);
+    let categoryName: string = FROZEN_CATEGORY_SPEC.name;
+
+    if (!catSnap.exists()) {
+      await setDoc(catRef, {
+        id: FROZEN_CATEGORY_SPEC.id,
+        name: FROZEN_CATEGORY_SPEC.name,
+        code: FROZEN_CATEGORY_SPEC.code,
+        description: FROZEN_CATEGORY_SPEC.description,
+        allowedEmails: cleanEmails,
+        createdBy: params.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      const catData = catSnap.data() as Partial<Category>;
+      if (typeof catData.name === 'string' && catData.name.trim()) {
+        categoryName = catData.name.trim().slice(0, BLUEPRINT_LIMITS.categoryNameMax);
+      }
+    }
+
+    const productsSnap = await getDocs(
+      isAdminUser
+        ? collection(db, 'products')
+        : query(collection(db, 'products'), where('allowedEmails', 'array-contains', cleanUserEmail)),
+    );
+
+    const existingIds = new Set<string>();
+    const existingSkus = new Set<string>();
+    for (const d of productsSnap.docs) {
+      existingIds.add(d.id);
+      const data = d.data() as Partial<Product>;
+      if (typeof data.sku === 'string' && data.sku.trim()) {
+        existingSkus.add(data.sku.trim().toUpperCase());
+      }
+    }
+
+    const missing = FROZEN_DEFAULT_ITEMS.filter(
+      (item) => !existingIds.has(item.id) && !existingSkus.has(item.sku.toUpperCase()),
+    );
+    if (missing.length === 0) {
+      return 0;
+    }
+
+    const batch = writeBatch(db);
+    for (const item of missing) {
+      batch.set(doc(db, 'products', item.id), {
+        id: item.id,
+        sku: item.sku,
+        name: item.name.slice(0, BLUEPRINT_LIMITS.productNameMax),
+        categoryId: FROZEN_CATEGORY_SPEC.id,
+        categoryName,
+        unit: item.unit,
+        currentStock: item.currentStock,
+        minStockThreshold: 0,
+        unitCost: 0,
+        allowedEmails: cleanEmails,
+        createdBy: params.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+    return missing.length;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'products/frozen_defaults');
+  }
+}
+
 export const AHMADS_DEFAULT_OUTLETS: ReadonlyArray<{
   id: string;
   name: string;
