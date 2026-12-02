@@ -66,10 +66,18 @@ service cloud.firestore {
         emails.hasAny(['mrhrabby24@gmail.com']);
     }
 
+    function isValidPhotoUrl(url) {
+      return url is string && url.size() <= 65000 && (
+        url == '' ||
+        url.matches('^https://.*') ||
+        url.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$')
+      );
+    }
+
     // --- Entity Validation Blueprints ---
     function isValidTeamMember(data) {
       return data.keys().hasAll(['slotId', 'email', 'name', 'role', 'active', 'allowedEmails', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['slotId', 'userCode', 'email', 'name', 'role', 'active', 'uid', 'allowedEmails', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['slotId', 'userCode', 'email', 'name', 'role', 'active', 'uid', 'photoURL', 'allowedEmails', 'createdAt', 'updatedAt']) &&
         isValidSlotId(data.slotId) &&
         (!('userCode' in data) || (data.userCode is string && data.userCode.size() >= 2 && data.userCode.size() <= 32 && data.userCode.matches('^[A-Z0-9_\\-]+$'))) &&
         data.email is string && data.email.size() >= 5 && data.email.size() <= 120 && data.email.matches('^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$') &&
@@ -77,6 +85,7 @@ service cloud.firestore {
         data.role in ['admin', 'manager', 'operator'] &&
         data.active is bool &&
         (!('uid' in data) || (data.uid is string && data.uid.size() <= 128)) &&
+        (!('photoURL' in data) || isValidPhotoUrl(data.photoURL)) &&
         isValidAllowedEmails(data.allowedEmails) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -88,10 +97,46 @@ service cloud.firestore {
         isValidUid(data.uid) &&
         data.email is string && data.email.size() >= 5 && data.email.size() <= 120 &&
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
-        (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500)) &&
+        (!('photoURL' in data) || isValidPhotoUrl(data.photoURL)) &&
         data.role in ['admin', 'manager', 'operator'] &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
+    }
+
+    function isValidUserPresence(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'online', 'activeOutletId', 'activeOutletName', 'activeTaskLabel', 'allowedEmails', 'lastSeenAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'role', 'online', 'activeOutletId', 'activeOutletName', 'activeTaskLabel', 'allowedEmails', 'lastSeenAt', 'updatedAt']) &&
+        isValidUid(data.uid) &&
+        data.email is string && data.email.size() >= 5 && data.email.size() <= 120 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        (!('photoURL' in data) || isValidPhotoUrl(data.photoURL)) &&
+        data.role in ['admin', 'manager', 'operator'] &&
+        data.online is bool &&
+        data.activeOutletId is string && data.activeOutletId.size() <= 64 &&
+        data.activeOutletName is string && data.activeOutletName.size() <= 80 &&
+        data.activeTaskLabel is string && data.activeTaskLabel.size() <= 80 &&
+        isValidAllowedEmails(data.allowedEmails) &&
+        data.lastSeenAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidChatMessage(data) {
+      return data.keys().hasAll(['id', 'conversationKey', 'senderUid', 'senderEmail', 'senderName', 'recipientEmail', 'recipientName', 'text', 'participants', 'allowedEmails', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'conversationKey', 'senderUid', 'senderEmail', 'senderName', 'senderPhotoURL', 'recipientEmail', 'recipientName', 'text', 'participants', 'allowedEmails', 'createdAt']) &&
+        isValidId(data.id) &&
+        data.conversationKey is string && data.conversationKey.size() >= 3 && data.conversationKey.size() <= 180 &&
+        isValidUid(data.senderUid) &&
+        data.senderEmail is string && data.senderEmail.size() >= 5 && data.senderEmail.size() <= 120 &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80 &&
+        (!('senderPhotoURL' in data) || isValidPhotoUrl(data.senderPhotoURL)) &&
+        data.recipientEmail is string && data.recipientEmail.size() >= 3 && data.recipientEmail.size() <= 120 &&
+        data.recipientName is string && data.recipientName.size() >= 1 && data.recipientName.size() <= 80 &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 1000 &&
+        data.participants is list && data.participants.size() >= 1 && data.participants.size() <= 25 &&
+        data.participants[0] is string && data.participants[0].size() >= 5 && data.participants[0].size() <= 120 &&
+        data.participants.hasAny([data.senderEmail]) &&
+        isValidAllowedEmails(data.allowedEmails) &&
+        data.createdAt is timestamp;
     }
 
     function isValidCategory(data) {
@@ -248,8 +293,8 @@ service cloud.firestore {
         incoming().slotId == existing().slotId &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time && (
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['userCode', 'email', 'name', 'role', 'active', 'uid', 'allowedEmails', 'updatedAt'])) ||
-          (isAuthorizedTeam() && existing().email == userEmail() && incoming().email == existing().email && incoming().role == existing().role && incoming().active == existing().active && incoming().allowedEmails == existing().allowedEmails && incoming().uid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['uid', 'updatedAt']))
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['userCode', 'email', 'name', 'role', 'active', 'uid', 'photoURL', 'allowedEmails', 'updatedAt'])) ||
+          (isAuthorizedTeam() && existing().email == userEmail() && incoming().email == existing().email && incoming().role == existing().role && incoming().active == existing().active && incoming().allowedEmails == existing().allowedEmails && incoming().uid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['uid', 'name', 'photoURL', 'updatedAt']))
         );
       allow delete: if isAdmin() && isValidSlotId(slotId) && slotId != 'slot_1';
     }
@@ -483,6 +528,55 @@ service cloud.firestore {
           ))
         );
       allow delete: if isSignedIn() && isValidId(lineId) && isAuthorizedTeam() && (isAdmin() || existing().allowedEmails.hasAny([userEmail()]));
+    }
+
+    match /userPresence/{userId} {
+      allow get: if isSignedIn() && isValidUid(userId) && (isAdmin() || existing().allowedEmails.hasAny([userEmail()]));
+      allow list: if isSignedIn() && (isAdmin() || resource.data.allowedEmails.hasAny([userEmail()]));
+      allow create: if isSignedIn() &&
+        isValidUid(userId) &&
+        request.auth.uid == userId &&
+        isAuthorizedTeam() &&
+        isValidUserPresence(incoming()) &&
+        incoming().uid == userId &&
+        incoming().email == userEmail() &&
+        incoming().lastSeenAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (incoming().role in ['operator', 'manager'] || (isAdmin() && incoming().role == 'admin'));
+      allow update: if isSignedIn() &&
+        isValidUid(userId) &&
+        isValidUserPresence(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().updatedAt == request.time && (
+          (request.auth.uid == userId && isAuthorizedTeam() && incoming().lastSeenAt == request.time && incoming().role == existing().role && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'online', 'activeOutletId', 'activeOutletName', 'activeTaskLabel', 'allowedEmails', 'lastSeenAt', 'updatedAt'])) ||
+          (isAdmin() && incoming().lastSeenAt == existing().lastSeenAt && incoming().diff(existing()).affectedKeys().hasOnly(['allowedEmails', 'role', 'displayName', 'photoURL', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidUid(userId) && userId != request.auth.uid;
+    }
+
+    match /chatMessages/{messageId} {
+      allow get: if isSignedIn() && isValidId(messageId) && (isAdmin() || (isAuthorizedTeam() && existing().participants.hasAny([userEmail()])));
+      allow list: if isSignedIn() && (isAdmin() || resource.data.participants.hasAny([userEmail()]));
+      allow create: if isSignedIn() &&
+        isValidId(messageId) &&
+        isValidChatMessage(incoming()) &&
+        incoming().id == messageId &&
+        incoming().senderUid == request.auth.uid &&
+        incoming().senderEmail == userEmail() &&
+        incoming().createdAt == request.time &&
+        isAuthorizedTeam();
+      allow update: if isAdmin() &&
+        isValidId(messageId) &&
+        isValidChatMessage(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().conversationKey == existing().conversationKey &&
+        incoming().senderUid == existing().senderUid &&
+        incoming().senderEmail == existing().senderEmail &&
+        incoming().text == existing().text &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['participants', 'allowedEmails']);
+      allow delete: if isAdmin() && isValidId(messageId);
     }
   }
 }

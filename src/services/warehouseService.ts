@@ -17,9 +17,11 @@ import { db, handleFirestoreError, OperationType, provisionStaffCredential } fro
 import {
   ADMIN_EMAIL,
   BLUEPRINT_LIMITS,
+  makeConversationKey,
   resolveLoginEmail,
   STAFF_AUTH_DOMAIN,
   type Category,
+  type ChatMessage,
   type DeliveryOrder,
   type DeliveryOrderItem,
   type Outlet,
@@ -30,7 +32,9 @@ import {
   type TeamMember,
   type TeamRole,
   type TransactionType,
+  type UserPresence,
 } from '../types';
+import { sanitizePhotoUrl } from '../utils/avatar';
 import { getTodayDateKey } from '../utils/export';
 
 export function makeSafeId(prefix: string): string {
@@ -75,7 +79,7 @@ async function upsertUserProfile(params: {
   const userRef = doc(db, 'users', params.user.uid);
   try {
     const userSnap = await getDoc(userRef);
-    const displayName = (
+    const defaultName = (
       params.user.displayName ||
       params.fallbackName ||
       params.email.split('@')[0] ||
@@ -83,27 +87,246 @@ async function upsertUserProfile(params: {
     )
       .trim()
       .slice(0, BLUEPRINT_LIMITS.userNameMax);
-    const photoURL = (params.user.photoURL || '').slice(0, 500);
+    const authPhoto = sanitizePhotoUrl(params.user.photoURL || '');
 
     if (!userSnap.exists()) {
       await setDoc(userRef, {
         uid: params.user.uid,
         email: params.email,
-        displayName,
-        photoURL,
+        displayName: defaultName,
+        photoURL: authPhoto,
         role: params.role,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
     } else {
-      await updateDoc(userRef, {
-        displayName,
-        photoURL,
-        updatedAt: serverTimestamp(),
-      });
+      const existing = userSnap.data() as { displayName?: string; photoURL?: string };
+      const nextName =
+        (existing.displayName || defaultName).trim().slice(0, BLUEPRINT_LIMITS.userNameMax) ||
+        defaultName;
+      const nextPhoto = sanitizePhotoUrl(existing.photoURL || '') || authPhoto;
+      if (nextName !== existing.displayName || nextPhoto !== (existing.photoURL || '')) {
+        await updateDoc(userRef, {
+          displayName: nextName,
+          photoURL: nextPhoto,
+          updatedAt: serverTimestamp(),
+        });
+      }
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `users/${params.user.uid}`);
+  }
+}
+
+export async function updateOwnProfile(params: {
+  user: User;
+  displayName: string;
+  photoURL: string;
+  role: TeamRole;
+  allowedEmails: string[];
+}): Promise<{ displayName: string; photoURL: string }> {
+  const cleanEmail = (params.user.email || '').trim().toLowerCase();
+  const cleanName = params.displayName.trim().slice(0, BLUEPRINT_LIMITS.userNameMax);
+  if (!cleanName) {
+    throw new Error('Display name is required.');
+  }
+  const cleanPhoto = sanitizePhotoUrl(params.photoURL);
+  const userRef = doc(db, 'users', params.user.uid);
+  const liveAllowed = await getLiveAllowedEmails(params.allowedEmails);
+
+  try {
+    const userSnap = await getDoc(userRef);
+    if (!userSnap.exists()) {
+      await setDoc(userRef, {
+        uid: params.user.uid,
+        email: cleanEmail,
+        displayName: cleanName,
+        photoURL: cleanPhoto,
+        role: cleanEmail === ADMIN_EMAIL ? 'admin' : params.role === 'admin' ? 'operator' : params.role,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(userRef, {
+        displayName: cleanName,
+        photoURL: cleanPhoto,
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    // Also update matching teamMembers document so avatar & name appear everywhere even when offline
+    const teamSnap = await getDocs(
+      cleanEmail === ADMIN_EMAIL
+        ? collection(db, 'teamMembers')
+        : query(collection(db, 'teamMembers'), where('allowedEmails', 'array-contains', cleanEmail)),
+    );
+    for (const d of teamSnap.docs) {
+      const m = d.data() as TeamMember;
+      if (m.email.trim().toLowerCase() === cleanEmail) {
+        await updateDoc(doc(db, 'teamMembers', d.id), {
+          uid: params.user.uid,
+          name: cleanName,
+          photoURL: cleanPhoto,
+          updatedAt: serverTimestamp(),
+        });
+        break;
+      }
+    }
+
+    // Update live presence profile
+    const presenceRef = doc(db, 'userPresence', params.user.uid);
+    const presenceSnap = await getDoc(presenceRef);
+    const safeRole: TeamRole =
+      cleanEmail === ADMIN_EMAIL ? 'admin' : params.role === 'admin' ? 'operator' : params.role;
+    if (!presenceSnap.exists()) {
+      await setDoc(presenceRef, {
+        uid: params.user.uid,
+        email: cleanEmail,
+        displayName: cleanName,
+        photoURL: cleanPhoto,
+        role: safeRole,
+        online: true,
+        activeOutletId: '',
+        activeOutletName: '',
+        activeTaskLabel: '',
+        allowedEmails: liveAllowed,
+        lastSeenAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(presenceRef, {
+        displayName: cleanName,
+        photoURL: cleanPhoto,
+        lastSeenAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    return { displayName: cleanName, photoURL: cleanPhoto };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `users/${params.user.uid}/profile`);
+  }
+}
+
+export async function upsertUserPresence(params: {
+  uid: string;
+  email: string;
+  displayName: string;
+  photoURL?: string;
+  role: TeamRole;
+  online: boolean;
+  activeOutletId?: string;
+  activeOutletName?: string;
+  activeTaskLabel?: string;
+  allowedEmails: string[];
+}): Promise<void> {
+  const cleanEmail = params.email.trim().toLowerCase();
+  if (!cleanEmail || !params.uid) return;
+  const cleanName =
+    params.displayName.trim().slice(0, BLUEPRINT_LIMITS.userNameMax) ||
+    cleanEmail.split('@')[0] ||
+    'User';
+  const cleanPhoto = sanitizePhotoUrl(params.photoURL || '');
+  const safeRole: TeamRole =
+    cleanEmail === ADMIN_EMAIL ? 'admin' : params.role === 'admin' ? 'operator' : params.role;
+  const cleanOutletId = (params.activeOutletId || '').trim().slice(0, 64);
+  const cleanOutletName = (params.activeOutletName || '').trim().slice(0, BLUEPRINT_LIMITS.outletNameMax);
+  const cleanTaskLabel = (params.activeTaskLabel || '').trim().slice(0, 80);
+
+  const presenceRef = doc(db, 'userPresence', params.uid);
+  try {
+    const liveAllowed = await getLiveAllowedEmails(params.allowedEmails);
+    const snap = await getDoc(presenceRef);
+    if (!snap.exists()) {
+      await setDoc(presenceRef, {
+        uid: params.uid,
+        email: cleanEmail,
+        displayName: cleanName,
+        photoURL: cleanPhoto,
+        role: safeRole,
+        online: params.online,
+        activeOutletId: cleanOutletId,
+        activeOutletName: cleanOutletName,
+        activeTaskLabel: cleanTaskLabel,
+        allowedEmails: liveAllowed,
+        lastSeenAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      const existing = snap.data() as Partial<UserPresence>;
+      await updateDoc(presenceRef, {
+        displayName: cleanName || existing.displayName || 'User',
+        photoURL: cleanPhoto || sanitizePhotoUrl(existing.photoURL || ''),
+        online: params.online,
+        activeOutletId: cleanOutletId,
+        activeOutletName: cleanOutletName,
+        activeTaskLabel: cleanTaskLabel,
+        allowedEmails: liveAllowed,
+        lastSeenAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch {
+    // Presence heartbeat failures (e.g. during rapid sign-out) are non-fatal
+  }
+}
+
+export async function sendChatMessage(params: {
+  senderUid: string;
+  senderEmail: string;
+  senderName: string;
+  senderPhotoURL?: string;
+  recipientEmail: string;
+  recipientName: string;
+  text: string;
+  allowedEmails: string[];
+}): Promise<string> {
+  const cleanText = params.text.trim().slice(0, BLUEPRINT_LIMITS.chatTextMax);
+  if (!cleanText) {
+    throw new Error('Message cannot be empty.');
+  }
+  const cleanSenderEmail = params.senderEmail.trim().toLowerCase().slice(0, BLUEPRINT_LIMITS.emailMax);
+  const cleanRecipientEmail =
+    params.recipientEmail.trim().toLowerCase() === 'all'
+      ? 'all'
+      : params.recipientEmail.trim().toLowerCase().slice(0, BLUEPRINT_LIMITS.emailMax);
+  const cleanSenderName =
+    params.senderName.trim().slice(0, BLUEPRINT_LIMITS.userNameMax) || 'Staff';
+  const cleanRecipientName =
+    params.recipientName.trim().slice(0, BLUEPRINT_LIMITS.userNameMax) ||
+    (cleanRecipientEmail === 'all' ? 'All Team' : 'User');
+  const cleanPhoto = sanitizePhotoUrl(params.senderPhotoURL || '');
+
+  const liveAllowed = await getLiveAllowedEmails(params.allowedEmails);
+  const conversationKey = makeConversationKey(cleanSenderEmail, cleanRecipientEmail);
+  const participants =
+    cleanRecipientEmail === 'all'
+      ? liveAllowed
+      : Array.from(new Set([cleanSenderEmail, cleanRecipientEmail])).slice(
+          0,
+          BLUEPRINT_LIMITS.maxTeamSize,
+        );
+
+  const id = makeSafeId('msg');
+  try {
+    const payload: Omit<ChatMessage, 'createdAt'> & { createdAt: ReturnType<typeof serverTimestamp> } = {
+      id,
+      conversationKey,
+      senderUid: params.senderUid,
+      senderEmail: cleanSenderEmail,
+      senderName: cleanSenderName,
+      senderPhotoURL: cleanPhoto,
+      recipientEmail: cleanRecipientEmail,
+      recipientName: cleanRecipientName,
+      text: cleanText,
+      participants,
+      allowedEmails: liveAllowed,
+      createdAt: serverTimestamp(),
+    };
+    await setDoc(doc(db, 'chatMessages', id), payload);
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `chatMessages/${id}`);
   }
 }
 
@@ -1630,6 +1853,8 @@ async function syncAllowedEmailsAcrossWarehouse(nextAllowedEmails: string[]): Pr
     'outletDispatchItems',
     'deliveryOrders',
     'deliveryOrderItems',
+    'userPresence',
+    'chatMessages',
   ] as const;
 
   let batch = writeBatch(db);
@@ -1646,10 +1871,18 @@ async function syncAllowedEmailsAcrossWarehouse(nextAllowedEmails: string[]): Pr
   for (const colName of collectionNames) {
     const snap = await getDocs(collection(db, colName));
     for (const d of snap.docs) {
-      batch.update(doc(db, colName, d.id), {
-        allowedEmails: cleanEmails,
-        ...(colName !== 'transactions' ? { updatedAt: serverTimestamp() } : {}),
-      });
+      if (colName === 'chatMessages') {
+        const msgData = d.data() as Partial<ChatMessage>;
+        batch.update(doc(db, colName, d.id), {
+          allowedEmails: cleanEmails,
+          ...(msgData.conversationKey === 'team_all' ? { participants: cleanEmails } : {}),
+        });
+      } else {
+        batch.update(doc(db, colName, d.id), {
+          allowedEmails: cleanEmails,
+          ...(colName !== 'transactions' ? { updatedAt: serverTimestamp() } : {}),
+        });
+      }
       opCount++;
       await commitIfFull();
     }

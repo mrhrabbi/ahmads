@@ -429,3 +429,289 @@ export async function downloadOrderAsPdf(
   const fileName = `Ahmads-${sanitizeFileSegment(order.outletName)}-${order.orderNo}.pdf`;
   pdf.save(fileName);
 }
+
+export interface ArchiveReportRow {
+  dateKey: string;
+  outletName: string;
+  sku: string;
+  productName: string;
+  categoryName: string;
+  unit: string;
+  quantity: number;
+  userName: string;
+  refNo: string;
+}
+
+async function renderArchiveA4Canvases(params: {
+  title: string;
+  subtitle: string;
+  rows: ArchiveReportRow[];
+  lang: Language;
+}): Promise<HTMLCanvasElement[]> {
+  if (typeof document !== 'undefined' && document.fonts?.ready) {
+    await document.fonts.ready;
+  }
+  const logoImg = await loadLogoImage();
+  const isBn = params.lang === 'bn';
+  const fontBody = isBn
+    ? '"SolaimanLipi", "DM Sans", sans-serif'
+    : '"DM Sans", "Plus Jakarta Sans", sans-serif';
+  const fontDisplay = isBn
+    ? '"SolaimanLipi", "Plus Jakarta Sans", sans-serif'
+    : '"Plus Jakarta Sans", "DM Sans", sans-serif';
+  const fontMono = '"IBM Plex Mono", monospace';
+
+  const ROW_H = 40;
+  const HEADER_BLOCK_H = 260;
+  const TABLE_HEAD_H = 42;
+  const FOOTER_BLOCK_H = 110;
+  const FIRST_PAGE_MAX_Y = PAGE_H - MARGIN - FOOTER_BLOCK_H;
+
+  const pages: ArchiveReportRow[][] = [];
+  let current: ArchiveReportRow[] = [];
+  let yCursor = MARGIN + HEADER_BLOCK_H + TABLE_HEAD_H;
+
+  for (const row of params.rows) {
+    if (yCursor + ROW_H > FIRST_PAGE_MAX_Y && current.length > 0) {
+      pages.push(current);
+      current = [];
+      yCursor = MARGIN + 145 + TABLE_HEAD_H;
+    }
+    current.push(row);
+    yCursor += ROW_H;
+  }
+  if (current.length > 0 || pages.length === 0) {
+    pages.push(current);
+  }
+
+  const totalUnits = params.rows.reduce((sum, r) => sum + (Number(r.quantity) || 0), 0);
+  const uniqueOutlets = new Set(params.rows.map((r) => r.outletName).filter(Boolean)).size;
+  const totalPages = pages.length;
+  const canvases: HTMLCanvasElement[] = [];
+
+  for (let pIdx = 0; pIdx < totalPages; pIdx++) {
+    const canvas = document.createElement('canvas');
+    canvas.width = PAGE_W;
+    canvas.height = PAGE_H;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) continue;
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, PAGE_W, PAGE_H);
+
+    let y = MARGIN;
+
+    if (logoImg) {
+      const ratio = logoImg.width / Math.max(1, logoImg.height);
+      const logoH = 56;
+      const logoW = Math.min(240, Math.round(logoH * ratio));
+      ctx.drawImage(logoImg, MARGIN, y, logoW, logoH);
+    } else {
+      ctx.fillStyle = '#0F172A';
+      ctx.font = `700 24px ${fontDisplay}`;
+      ctx.fillText('AHMADS WAREHOUSE', MARGIN, y + 36);
+    }
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#0F172A';
+    ctx.font = `700 26px ${fontDisplay}`;
+    ctx.fillText(params.title.toUpperCase(), PAGE_W - MARGIN, y + 26);
+
+    ctx.fillStyle = '#475569';
+    ctx.font = `500 16px ${fontMono}`;
+    ctx.fillText(params.subtitle, PAGE_W - MARGIN, y + 52);
+    ctx.textAlign = 'left';
+
+    y += 78;
+    ctx.strokeStyle = '#CBD5E1';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(MARGIN, y);
+    ctx.lineTo(PAGE_W - MARGIN, y);
+    ctx.stroke();
+
+    y += 22;
+
+    if (pIdx === 0) {
+      ctx.fillStyle = '#F8FAFC';
+      ctx.fillRect(MARGIN, y, CONTENT_W, 86);
+      ctx.strokeStyle = '#E2E8F0';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(MARGIN, y, CONTENT_W, 86);
+
+      const statW = CONTENT_W / 3;
+      const stats = [
+        { label: isBn ? 'মোট রেকর্ড' : 'LINE ITEMS', val: String(params.rows.length) },
+        { label: isBn ? 'মোট আউটলেট' : 'OUTLETS', val: String(uniqueOutlets) },
+        { label: isBn ? 'মোট ডেলিভারি পরিমাণ' : 'TOTAL UNITS', val: totalUnits.toLocaleString() },
+      ];
+      stats.forEach((st, idx) => {
+        const sx = MARGIN + 22 + idx * statW;
+        ctx.fillStyle = '#64748B';
+        ctx.font = `700 13px ${fontDisplay}`;
+        ctx.fillText(st.label, sx, y + 28);
+        ctx.fillStyle = '#0F172A';
+        ctx.font = `700 26px ${fontMono}`;
+        ctx.fillText(st.val, sx, y + 64);
+      });
+
+      y += 110;
+    } else {
+      ctx.fillStyle = '#64748B';
+      ctx.font = `600 15px ${fontBody}`;
+      ctx.fillText(`${params.title} — ${params.subtitle} (${pIdx + 1}/${totalPages})`, MARGIN, y + 20);
+      y += 38;
+    }
+
+    // Table header
+    const colDate = MARGIN + 10;
+    const colOutlet = MARGIN + 135;
+    const colSku = MARGIN + 330;
+    const colName = MARGIN + 445;
+    const colUser = MARGIN + 820;
+    const colQty = PAGE_W - MARGIN - 14;
+
+    ctx.fillStyle = '#0F172A';
+    ctx.fillRect(MARGIN, y, CONTENT_W, TABLE_HEAD_H);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `700 13px ${fontDisplay}`;
+    ctx.fillText(isBn ? 'তারিখ' : 'DATE', colDate, y + 26);
+    ctx.fillText(isBn ? 'আউটলেট' : 'OUTLET', colOutlet, y + 26);
+    ctx.fillText('SKU', colSku, y + 26);
+    ctx.fillText(isBn ? 'পণ্য' : 'ITEM', colName, y + 26);
+    ctx.fillText(isBn ? 'ইউজার' : 'USER', colUser, y + 26);
+    ctx.textAlign = 'right';
+    ctx.fillText(isBn ? 'পরিমাণ' : 'QTY', colQty, y + 26);
+    ctx.textAlign = 'left';
+
+    y += TABLE_HEAD_H;
+
+    const pageRows = pages[pIdx] || [];
+    for (let i = 0; i < pageRows.length; i++) {
+      const r = pageRows[i];
+      if (i % 2 === 1) {
+        ctx.fillStyle = '#F8FAFC';
+        ctx.fillRect(MARGIN, y, CONTENT_W, ROW_H);
+      }
+
+      ctx.fillStyle = '#475569';
+      ctx.font = `500 14px ${fontMono}`;
+      ctx.fillText(r.dateKey, colDate, y + 26);
+
+      ctx.fillStyle = '#0F172A';
+      ctx.font = `600 14px ${fontBody}`;
+      ctx.fillText(fitText(ctx, r.outletName || '—', 180), colOutlet, y + 26);
+
+      ctx.fillStyle = '#475569';
+      ctx.font = `600 14px ${fontMono}`;
+      ctx.fillText(fitText(ctx, r.sku || '—', 105), colSku, y + 26);
+
+      ctx.fillStyle = '#0F172A';
+      ctx.font = `500 14px ${fontBody}`;
+      ctx.fillText(fitText(ctx, r.productName, 360), colName, y + 26);
+
+      ctx.fillStyle = '#475569';
+      ctx.font = `500 13px ${fontBody}`;
+      ctx.fillText(fitText(ctx, r.userName || '—', 150), colUser, y + 26);
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#0F172A';
+      ctx.font = `700 15px ${fontMono}`;
+      ctx.fillText(`${r.quantity} ${r.unit}`, colQty, y + 26);
+      ctx.textAlign = 'left';
+
+      ctx.strokeStyle = '#E2E8F0';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(MARGIN, y + ROW_H);
+      ctx.lineTo(PAGE_W - MARGIN, y + ROW_H);
+      ctx.stroke();
+
+      y += ROW_H;
+    }
+
+    if (pIdx === totalPages - 1) {
+      ctx.fillStyle = '#F1F5F9';
+      ctx.fillRect(MARGIN, y, CONTENT_W, 48);
+      ctx.strokeStyle = '#94A3B8';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(MARGIN, y, CONTENT_W, 48);
+
+      ctx.fillStyle = '#0F172A';
+      ctx.font = `700 16px ${fontDisplay}`;
+      ctx.fillText(
+        `${isBn ? 'মোট আইটেম' : 'TOTAL ITEMS'}: ${params.rows.length}`,
+        MARGIN + 18,
+        y + 30,
+      );
+      ctx.textAlign = 'right';
+      ctx.font = `700 18px ${fontMono}`;
+      ctx.fillText(
+        `${isBn ? 'মোট পরিমাণ' : 'TOTAL QTY'}: ${totalUnits.toLocaleString()}`,
+        PAGE_W - MARGIN - 18,
+        y + 30,
+      );
+      ctx.textAlign = 'left';
+    }
+
+    ctx.fillStyle = '#94A3B8';
+    ctx.font = `500 13px ${fontMono}`;
+    ctx.textAlign = 'right';
+    ctx.fillText(
+      `Page ${pIdx + 1} of ${totalPages} · Generated ${new Date().toLocaleString()}`,
+      PAGE_W - MARGIN,
+      PAGE_H - 28,
+    );
+    ctx.textAlign = 'left';
+
+    canvases.push(canvas);
+  }
+
+  return canvases;
+}
+
+export async function downloadArchiveReportAsImage(params: {
+  title: string;
+  subtitle: string;
+  rows: ArchiveReportRow[];
+  fileNameBase: string;
+  lang: Language;
+}): Promise<void> {
+  const canvases = await renderArchiveA4Canvases(params);
+  const safeBase = sanitizeFileSegment(params.fileNameBase) || 'Ahmads-Archive';
+  for (let i = 0; i < canvases.length; i++) {
+    const dataUrl = canvases[i].toDataURL('image/png');
+    const link = document.createElement('a');
+    link.href = dataUrl;
+    link.download = canvases.length > 1 ? `${safeBase}-p${i + 1}.png` : `${safeBase}.png`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  }
+}
+
+export async function downloadArchiveReportAsPdf(params: {
+  title: string;
+  subtitle: string;
+  rows: ArchiveReportRow[];
+  fileNameBase: string;
+  lang: Language;
+}): Promise<void> {
+  const canvases = await renderArchiveA4Canvases(params);
+  const pdf = new jsPDF({
+    orientation: 'portrait',
+    unit: 'mm',
+    format: 'a4',
+    compress: true,
+  });
+
+  canvases.forEach((canvas, idx) => {
+    if (idx > 0) pdf.addPage('a4', 'portrait');
+    const imgData = canvas.toDataURL('image/png');
+    pdf.addImage(imgData, 'PNG', 0, 0, 210, 297, undefined, 'FAST');
+  });
+
+  const safeBase = sanitizeFileSegment(params.fileNameBase) || 'Ahmads-Archive';
+  pdf.save(`${safeBase}.pdf`);
+}
+

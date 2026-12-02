@@ -56,7 +56,28 @@ export const BLUEPRINT_LIMITS = {
   userCodeMax: 32,
   emailMax: 120,
   orderNoMax: 32,
+  photoURLMax: 65000,
+  chatTextMax: 1000,
 } as const;
+
+export const PRESENCE_ONLINE_WINDOW_MS = 75_000;
+
+export function isPresenceOnline(
+  presence: UserPresence | undefined | null,
+  nowMs: number = Date.now(),
+): boolean {
+  if (!presence || !presence.online) return false;
+  const lastSeenMs = presence.lastSeenAt?.toMillis?.();
+  if (!lastSeenMs) return true; // Optimistic local pending serverTimestamp
+  return nowMs - lastSeenMs <= PRESENCE_ONLINE_WINDOW_MS;
+}
+
+export function makeConversationKey(emailA: string, emailB: string): string {
+  const a = emailA.trim().toLowerCase();
+  const b = emailB.trim().toLowerCase();
+  if (!a || !b || a === 'all' || b === 'all') return 'team_all';
+  return [a, b].sort().join('__').slice(0, 180);
+}
 
 export interface TeamMember {
   slotId: SlotId;
@@ -66,6 +87,7 @@ export interface TeamMember {
   role: TeamRole;
   active: boolean;
   uid?: string;
+  photoURL?: string;
   allowedEmails: string[];
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
@@ -79,6 +101,36 @@ export interface UserProfile {
   role: TeamRole;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
+}
+
+export interface UserPresence {
+  uid: string;
+  email: string;
+  displayName: string;
+  photoURL?: string;
+  role: TeamRole;
+  online: boolean;
+  activeOutletId: string;
+  activeOutletName: string;
+  activeTaskLabel: string;
+  allowedEmails: string[];
+  lastSeenAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+export interface ChatMessage {
+  id: string;
+  conversationKey: string;
+  senderUid: string;
+  senderEmail: string;
+  senderName: string;
+  senderPhotoURL?: string;
+  recipientEmail: string;
+  recipientName: string;
+  text: string;
+  participants: string[];
+  allowedEmails: string[];
+  createdAt?: Timestamp;
 }
 
 export interface Category {

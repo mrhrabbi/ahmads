@@ -51,6 +51,9 @@ interface OutletStockOutViewProps {
   onOpenAddOutlet: () => void;
   onOpenAddStockItem: () => void;
   onOrderSaved: (msg: string, orderId?: string) => void;
+  onActiveOutletChange?: (
+    activity: { outletId: string; outletName: string; taskLabel: string } | null,
+  ) => void;
 }
 
 export function OutletStockOutView({
@@ -70,6 +73,7 @@ export function OutletStockOutView({
   onOpenAddOutlet,
   onOpenAddStockItem,
   onOrderSaved,
+  onActiveOutletChange,
 }: OutletStockOutViewProps) {
   const isBn = lang === 'bn';
   const todayKey = getTodayDateKey();
@@ -175,6 +179,37 @@ export function OutletStockOutView({
     () => outlets.find((o) => o.id === selectedOutletId) || null,
     [outlets, selectedOutletId],
   );
+
+  useEffect(() => {
+    if (!onActiveOutletChange) return;
+    if (selectedOutlet) {
+      const taskLabel =
+        mode === 'edit'
+          ? isBn
+            ? 'অর্ডার এডিট'
+            : 'Editing Order'
+          : mode === 'addon'
+            ? isBn
+              ? 'Add-on ডেলিভারি'
+              : 'Add-on Delivery'
+            : isBn
+              ? 'স্টক আউট ডেলিভারি'
+              : 'Stock Out Delivery';
+      onActiveOutletChange({
+        outletId: selectedOutlet.id,
+        outletName: selectedOutlet.name,
+        taskLabel,
+      });
+    } else {
+      onActiveOutletChange(null);
+    }
+  }, [selectedOutlet, mode, isBn, onActiveOutletChange]);
+
+  useEffect(() => {
+    return () => {
+      onActiveOutletChange?.(null);
+    };
+  }, [onActiveOutletChange]);
 
   const selectedAssignee = useMemo(() => {
     const clean = assignedEmail.trim().toLowerCase();

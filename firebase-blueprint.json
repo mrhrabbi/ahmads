@@ -42,6 +42,10 @@
           "type": "string",
           "maxLength": 128
         },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 65000
+        },
         "allowedEmails": {
           "type": "array",
           "description": "Bounded list of up to 25 active team emails for secure list queries."
@@ -81,7 +85,7 @@
         },
         "photoURL": {
           "type": "string",
-          "maxLength": 500
+          "maxLength": 65000
         },
         "role": {
           "type": "string",
@@ -673,6 +677,156 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "UserPresence": {
+      "title": "UserPresence",
+      "description": "Real-time online/offline status, profile avatar, and active outlet delivery activity per team user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 5,
+          "maxLength": 120
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 65000
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "manager", "operator"]
+        },
+        "online": {
+          "type": "boolean"
+        },
+        "activeOutletId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "activeOutletName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "activeTaskLabel": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "allowedEmails": {
+          "type": "array",
+          "description": "Bounded list of up to 25 active team emails authorized to observe live team presence."
+        },
+        "lastSeenAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "role",
+        "online",
+        "activeOutletId",
+        "activeOutletName",
+        "activeTaskLabel",
+        "allowedEmails",
+        "lastSeenAt",
+        "updatedAt"
+      ]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Live user-to-user direct or team warehouse message.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "conversationKey": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 180
+        },
+        "senderUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderEmail": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 120
+        },
+        "senderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "senderPhotoURL": {
+          "type": "string",
+          "maxLength": 65000
+        },
+        "recipientEmail": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "recipientName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "participants": {
+          "type": "array",
+          "description": "Bounded list of emails participating in the conversation (sender+recipient or team)."
+        },
+        "allowedEmails": {
+          "type": "array",
+          "description": "Bounded list of up to 25 active team emails."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "conversationKey",
+        "senderUid",
+        "senderEmail",
+        "senderName",
+        "recipientEmail",
+        "recipientName",
+        "text",
+        "participants",
+        "allowedEmails",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -711,6 +865,14 @@
     "/deliveryOrderItems/{lineId}": {
       "schema": { "$ref": "#/entities/DeliveryOrderItem" },
       "description": "Category-tagged line items inside each outlet delivery order."
+    },
+    "/userPresence/{userId}": {
+      "schema": { "$ref": "#/entities/UserPresence" },
+      "description": "Real-time online/offline status, profile avatar, and active outlet delivery tracking per user."
+    },
+    "/chatMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Real-time direct and team messages between warehouse users."
     }
   }
 }

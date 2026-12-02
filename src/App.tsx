@@ -1,11 +1,13 @@
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
-import { collection, onSnapshot, query, where } from 'firebase/firestore';
+import { collection, doc, onSnapshot, query, where } from 'firebase/firestore';
 import { LogOut } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AuthGate } from './components/AuthGate';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { MinimalWarehouseView } from './components/MinimalWarehouseView';
+import { ProfileModal } from './components/ProfileModal';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
+import { UserAvatar } from './components/UserAvatar';
 import { auth, db, handleFirestoreError, OperationType, testConnection } from './firebase';
 import {
   ensureAhmadsOutlets,
@@ -13,11 +15,13 @@ import {
   normalizeAllowedEmails,
   seedSampleWarehouseData,
   syncUserAndTeamOnSignIn,
+  upsertUserPresence,
 } from './services/warehouseService';
 import {
   ADMIN_EMAIL,
   formatDisplayLoginId,
   type Category,
+  type ChatMessage,
   type DeliveryOrder,
   type DeliveryOrderItem,
   type Language,
@@ -26,7 +30,11 @@ import {
   type Product,
   type StockTransaction,
   type TeamMember,
+  type TeamRole,
+  type UserPresence,
+  type UserProfile,
 } from './types';
+import { sanitizePhotoUrl } from './utils/avatar';
 
 function WarehouseApp() {
   const [lang, setLang] = useState<Language>('en');
@@ -49,6 +57,16 @@ function WarehouseApp() {
   const [deliveryOrders, setDeliveryOrders] = useState<DeliveryOrder[]>([]);
   const [deliveryOrderItems, setDeliveryOrderItems] = useState<DeliveryOrderItem[]>([]);
   const [teamMembers, setTeamMembers] = useState<TeamMember[]>([]);
+  const [userPresenceList, setUserPresenceList] = useState<UserPresence[]>([]);
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [ownProfile, setOwnProfile] = useState<UserProfile | null>(null);
+
+  const [activeOutletWork, setActiveOutletWork] = useState<{
+    outletId: string;
+    outletName: string;
+    taskLabel: string;
+  } | null>(null);
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [logoSrc, setLogoSrc] = useState('https://ahmads.com.my/ahmads-logo-v2.png');
   const seededOutletsRef = useRef(false);
   const seededFrozenRef = useRef(false);
@@ -63,6 +81,10 @@ function WarehouseApp() {
         seededOutletsRef.current = false;
         seededFrozenRef.current = false;
         setUser(null);
+        setOwnProfile(null);
+        setUserPresenceList([]);
+        setChatMessages([]);
+        setActiveOutletWork(null);
         setAuthorized(false);
         setAuthReady(true);
         setLoadingData(false);
@@ -97,7 +119,7 @@ function WarehouseApp() {
         ? collection(db, colName)
         : query(collection(db, colName), where('allowedEmails', 'array-contains', email));
 
-    let pendingStreams = 8;
+    let pendingStreams = 10;
     const markLoaded = () => {
       pendingStreams = Math.max(0, pendingStreams - 1);
       if (pendingStreams === 0) setLoadingData(false);
@@ -213,6 +235,38 @@ function WarehouseApp() {
       (err) => handleFirestoreError(err, OperationType.LIST, 'deliveryOrderItems'),
     );
 
+    const unsubPresence = onSnapshot(
+      makeQuery('userPresence'),
+      (snap) => {
+        setUserPresenceList(snap.docs.map((d) => d.data() as UserPresence));
+        markLoaded();
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'userPresence'),
+    );
+
+    const unsubChat = onSnapshot(
+      isAdminUser
+        ? collection(db, 'chatMessages')
+        : query(collection(db, 'chatMessages'), where('participants', 'array-contains', email)),
+      (snap) => {
+        setChatMessages(snap.docs.map((d) => d.data() as ChatMessage));
+        markLoaded();
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'chatMessages'),
+    );
+
+    const unsubOwnProfile = onSnapshot(
+      doc(db, 'users', user.uid),
+      (snap) => {
+        if (snap.exists()) {
+          setOwnProfile(snap.data() as UserProfile);
+        }
+      },
+      () => {
+        // Non-fatal if user profile doc has not finished creating yet
+      },
+    );
+
     return () => {
       unsubCats();
       unsubOutlets();
@@ -222,6 +276,9 @@ function WarehouseApp() {
       unsubTeam();
       unsubDeliveryOrders();
       unsubDeliveryOrderItems();
+      unsubPresence();
+      unsubChat();
+      unsubOwnProfile();
     };
   }, [authReady, user, authorized]);
 
@@ -252,12 +309,108 @@ function WarehouseApp() {
     }
   }, [authReady, user, authorized, allowedEmails]);
 
+  const userEmail = (user?.email || '').trim().toLowerCase();
+  const isSuperAdmin = userEmail === ADMIN_EMAIL;
+
+  const matchedTeamMember = useMemo(
+    () => teamMembers.find((m) => m.email.trim().toLowerCase() === userEmail) || null,
+    [teamMembers, userEmail],
+  );
+
+  const currentUserRole: TeamRole = isSuperAdmin
+    ? 'admin'
+    : matchedTeamMember?.role || ownProfile?.role || 'operator';
+
+  const currentDisplayName =
+    ownProfile?.displayName ||
+    matchedTeamMember?.name ||
+    user?.displayName ||
+    formatDisplayLoginId(userEmail) ||
+    'Staff';
+
+  const currentPhotoURL = sanitizePhotoUrl(
+    ownProfile?.photoURL || matchedTeamMember?.photoURL || user?.photoURL || '',
+  );
+
+  // Live online/offline + active outlet heartbeat
+  useEffect(() => {
+    if (!authReady || !user || !authorized || !userEmail) return;
+
+    const sendHeartbeat = (online: boolean) => {
+      upsertUserPresence({
+        uid: user.uid,
+        email: userEmail,
+        displayName: currentDisplayName,
+        photoURL: currentPhotoURL,
+        role: currentUserRole,
+        online,
+        activeOutletId: online ? activeOutletWork?.outletId || '' : '',
+        activeOutletName: online ? activeOutletWork?.outletName || '' : '',
+        activeTaskLabel: online ? activeOutletWork?.taskLabel || '' : '',
+        allowedEmails,
+      });
+    };
+
+    sendHeartbeat(true);
+    const intervalId = window.setInterval(() => {
+      sendHeartbeat(true);
+    }, 25_000);
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        sendHeartbeat(true);
+      }
+    };
+    const handleUnload = () => {
+      sendHeartbeat(false);
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('pagehide', handleUnload);
+    window.addEventListener('beforeunload', handleUnload);
+
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('pagehide', handleUnload);
+      window.removeEventListener('beforeunload', handleUnload);
+    };
+  }, [
+    authReady,
+    user,
+    authorized,
+    userEmail,
+    currentDisplayName,
+    currentPhotoURL,
+    currentUserRole,
+    activeOutletWork,
+    allowedEmails,
+  ]);
+
+  const handleSignOut = useCallback(async () => {
+    if (user && userEmail) {
+      await upsertUserPresence({
+        uid: user.uid,
+        email: userEmail,
+        displayName: currentDisplayName,
+        photoURL: currentPhotoURL,
+        role: currentUserRole,
+        online: false,
+        activeOutletId: '',
+        activeOutletName: '',
+        activeTaskLabel: '',
+        allowedEmails,
+      });
+    }
+    await signOut(auth);
+  }, [user, userEmail, currentDisplayName, currentPhotoURL, currentUserRole, allowedEmails]);
+
   const handleLoadSampleData = async () => {
     if (!user) return;
     await seedSampleWarehouseData({
       uid: user.uid,
-      userName: user.displayName || user.email?.split('@')[0] || 'Admin',
-      userEmail: (user.email || '').toLowerCase(),
+      userName: currentDisplayName,
+      userEmail,
       allowedEmails,
     });
   };
@@ -289,8 +442,6 @@ function WarehouseApp() {
     );
   }
 
-  const isSuperAdmin = (user.email || '').trim().toLowerCase() === ADMIN_EMAIL;
-
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col">
       <header className="no-print h-14 lg:h-16 bg-white border-b border-slate-200 px-4 sm:px-6 lg:px-8 sticky top-0 z-30">
@@ -312,20 +463,40 @@ function WarehouseApp() {
             </span>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
             <PWAInstallButton lang={lang} />
+
+            <button
+              type="button"
+              onClick={() => setProfileModalOpen(true)}
+              title={lang === 'bn' ? 'প্রোফাইল ও ছবি আপডেট' : 'Update Profile & Photo'}
+              className="inline-flex items-center gap-2 px-2 sm:px-2.5 py-1 min-h-[36px] text-xs font-semibold text-slate-800 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
+            >
+              <UserAvatar
+                name={currentDisplayName}
+                photoURL={currentPhotoURL}
+                size="xs"
+                online
+                showStatusDot
+              />
+              <span className="hidden sm:inline max-w-[120px] truncate">
+                {currentDisplayName}
+              </span>
+            </button>
+
             <button
               type="button"
               onClick={() => setLang((l) => (l === 'en' ? 'bn' : 'en'))}
-              className="px-3 py-1.5 min-h-[36px] text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              className="px-2.5 sm:px-3 py-1.5 min-h-[36px] text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
             >
               {lang === 'en' ? 'বাংলা' : 'EN'}
             </button>
+
             <button
               type="button"
-              onClick={() => signOut(auth)}
+              onClick={handleSignOut}
               title={user.email ? formatDisplayLoginId(user.email) : 'Sign out'}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 min-h-[36px] text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
             >
               <LogOut className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">
@@ -347,14 +518,44 @@ function WarehouseApp() {
           deliveryOrders={deliveryOrders}
           deliveryOrderItems={deliveryOrderItems}
           teamMembers={teamMembers}
+          presenceList={userPresenceList}
+          chatMessages={chatMessages}
           user={user}
+          currentDisplayName={currentDisplayName}
+          currentPhotoURL={currentPhotoURL}
           isSuperAdmin={isSuperAdmin}
           allowedEmails={allowedEmails}
           loadingData={loadingData}
           onAllowedEmailsUpdated={setAllowedEmails}
           onLoadSampleData={handleLoadSampleData}
+          onActiveOutletChange={setActiveOutletWork}
+          onOpenProfile={() => setProfileModalOpen(true)}
         />
       </main>
+
+      {profileModalOpen && (
+        <ProfileModal
+          lang={lang}
+          user={user}
+          currentName={currentDisplayName}
+          currentPhotoURL={currentPhotoURL}
+          role={currentUserRole}
+          allowedEmails={allowedEmails}
+          onClose={() => setProfileModalOpen(false)}
+          onSaved={(updated) => {
+            setOwnProfile((prev) => ({
+              uid: user.uid,
+              email: userEmail,
+              displayName: updated.displayName,
+              photoURL: updated.photoURL,
+              role: prev?.role || currentUserRole,
+              createdAt: prev?.createdAt,
+              updatedAt: prev?.updatedAt,
+            }));
+            setProfileModalOpen(false);
+          }}
+        />
+      )}
 
       <OfflineIndicator lang={lang} />
     </div>
