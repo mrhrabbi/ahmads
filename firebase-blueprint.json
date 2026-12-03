@@ -46,6 +46,21 @@
           "type": "string",
           "maxLength": 65000
         },
+        "designation": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "canEditStock": {
+          "type": "boolean"
+        },
+        "assignedOutletId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "assignedOutletName": {
+          "type": "string",
+          "maxLength": 80
+        },
         "allowedEmails": {
           "type": "array",
           "description": "Bounded list of up to 25 active team emails for secure list queries."
@@ -86,6 +101,21 @@
         "photoURL": {
           "type": "string",
           "maxLength": 65000
+        },
+        "designation": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "canEditStock": {
+          "type": "boolean"
+        },
+        "assignedOutletId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "assignedOutletName": {
+          "type": "string",
+          "maxLength": 80
         },
         "role": {
           "type": "string",
@@ -524,6 +554,72 @@
           "minLength": 5,
           "maxLength": 120
         },
+        "status": {
+          "type": "string",
+          "enum": ["pending_review", "received", "picking", "ready_for_move", "out_for_delivery", "delivered"]
+        },
+        "stockDeducted": {
+          "type": "boolean"
+        },
+        "receivedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "receivedByName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "finalizedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "finalizedByName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "pickerUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "pickerName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "pickerEmail": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "pickedCount": {
+          "type": "number"
+        },
+        "lalamoveDriver": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "lalamoveBookedBy": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "dispatchedByName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "deliveryProofUrl": {
+          "type": "string",
+          "maxLength": 220000
+        },
+        "deliveredByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "deliveredByName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "deliveredDateKey": {
+          "type": "string",
+          "maxLength": 10
+        },
         "allowedEmails": {
           "type": "array",
           "description": "Up to 5 team emails authorized to access outlet delivery orders."
@@ -644,6 +740,13 @@
           "minLength": 1,
           "maxLength": 80
         },
+        "picked": {
+          "type": "boolean"
+        },
+        "pickedByName": {
+          "type": "string",
+          "maxLength": 80
+        },
         "allowedEmails": {
           "type": "array",
           "description": "Up to 5 team emails authorized to access delivery order line items."
@@ -703,6 +806,10 @@
         "photoURL": {
           "type": "string",
           "maxLength": 65000
+        },
+        "designation": {
+          "type": "string",
+          "maxLength": 60
         },
         "role": {
           "type": "string",

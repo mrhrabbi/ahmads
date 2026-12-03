@@ -6,7 +6,7 @@ import { AuthGate } from './components/AuthGate';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { MinimalWarehouseView } from './components/MinimalWarehouseView';
 import { ProfileModal } from './components/ProfileModal';
-import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
+import { OfflineIndicator } from './components/PWAInstallButton';
 import { UserAvatar } from './components/UserAvatar';
 import { auth, db, handleFirestoreError, OperationType, testConnection } from './firebase';
 import {
@@ -282,6 +282,42 @@ function WarehouseApp() {
     };
   }, [authReady, user, authorized]);
 
+  const userEmail = (user?.email || '').trim().toLowerCase();
+  const isSuperAdmin = userEmail === ADMIN_EMAIL;
+
+  const matchedTeamMember = useMemo(
+    () => teamMembers.find((m) => m.email.trim().toLowerCase() === userEmail) || null,
+    [teamMembers, userEmail],
+  );
+
+  const currentUserRole: TeamRole = isSuperAdmin
+    ? 'admin'
+    : matchedTeamMember?.role || ownProfile?.role || 'operator';
+
+  const currentDesignation = isSuperAdmin
+    ? 'Super Admin'
+    : (ownProfile?.designation || matchedTeamMember?.designation || 'Warehouse Staff').trim();
+
+  const canEditStock =
+    isSuperAdmin || Boolean(ownProfile?.canEditStock ?? matchedTeamMember?.canEditStock);
+
+  const assignedOutletId = (
+    ownProfile?.assignedOutletId ||
+    matchedTeamMember?.assignedOutletId ||
+    ''
+  ).trim();
+
+  const currentDisplayName =
+    ownProfile?.displayName ||
+    matchedTeamMember?.name ||
+    user?.displayName ||
+    formatDisplayLoginId(userEmail) ||
+    'Staff';
+
+  const currentPhotoURL = sanitizePhotoUrl(
+    ownProfile?.photoURL || matchedTeamMember?.photoURL || user?.photoURL || '',
+  );
+
   useEffect(() => {
     if (!authReady || !user || !authorized) return;
     const email = (user.email || '').trim().toLowerCase();
@@ -297,7 +333,7 @@ function WarehouseApp() {
       });
     }
 
-    if (!seededFrozenRef.current && email) {
+    if ((isAdminUser || canEditStock) && !seededFrozenRef.current && email) {
       seededFrozenRef.current = true;
       ensureFrozenCategoryAndItems({
         uid: user.uid,
@@ -307,30 +343,7 @@ function WarehouseApp() {
         seededFrozenRef.current = false;
       });
     }
-  }, [authReady, user, authorized, allowedEmails]);
-
-  const userEmail = (user?.email || '').trim().toLowerCase();
-  const isSuperAdmin = userEmail === ADMIN_EMAIL;
-
-  const matchedTeamMember = useMemo(
-    () => teamMembers.find((m) => m.email.trim().toLowerCase() === userEmail) || null,
-    [teamMembers, userEmail],
-  );
-
-  const currentUserRole: TeamRole = isSuperAdmin
-    ? 'admin'
-    : matchedTeamMember?.role || ownProfile?.role || 'operator';
-
-  const currentDisplayName =
-    ownProfile?.displayName ||
-    matchedTeamMember?.name ||
-    user?.displayName ||
-    formatDisplayLoginId(userEmail) ||
-    'Staff';
-
-  const currentPhotoURL = sanitizePhotoUrl(
-    ownProfile?.photoURL || matchedTeamMember?.photoURL || user?.photoURL || '',
-  );
+  }, [authReady, user, authorized, allowedEmails, canEditStock]);
 
   // Live online/offline + active outlet heartbeat
   useEffect(() => {
@@ -342,6 +355,7 @@ function WarehouseApp() {
         email: userEmail,
         displayName: currentDisplayName,
         photoURL: currentPhotoURL,
+        designation: currentDesignation,
         role: currentUserRole,
         online,
         activeOutletId: online ? activeOutletWork?.outletId || '' : '',
@@ -382,6 +396,7 @@ function WarehouseApp() {
     userEmail,
     currentDisplayName,
     currentPhotoURL,
+    currentDesignation,
     currentUserRole,
     activeOutletWork,
     allowedEmails,
@@ -394,6 +409,7 @@ function WarehouseApp() {
         email: userEmail,
         displayName: currentDisplayName,
         photoURL: currentPhotoURL,
+        designation: currentDesignation,
         role: currentUserRole,
         online: false,
         activeOutletId: '',
@@ -403,7 +419,7 @@ function WarehouseApp() {
       });
     }
     await signOut(auth);
-  }, [user, userEmail, currentDisplayName, currentPhotoURL, currentUserRole, allowedEmails]);
+  }, [user, userEmail, currentDisplayName, currentPhotoURL, currentDesignation, currentUserRole, allowedEmails]);
 
   const handleLoadSampleData = async () => {
     if (!user) return;
@@ -464,13 +480,11 @@ function WarehouseApp() {
           </div>
 
           <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
-            <PWAInstallButton lang={lang} />
-
             <button
               type="button"
               onClick={() => setProfileModalOpen(true)}
               title={lang === 'bn' ? 'প্রোফাইল ও ছবি আপডেট' : 'Update Profile & Photo'}
-              className="inline-flex items-center gap-2 px-2 sm:px-2.5 py-1 min-h-[36px] text-xs font-semibold text-slate-800 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-2 px-2 sm:px-2.5 py-1 min-h-[40px] bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
             >
               <UserAvatar
                 name={currentDisplayName}
@@ -479,15 +493,20 @@ function WarehouseApp() {
                 online
                 showStatusDot
               />
-              <span className="hidden sm:inline max-w-[120px] truncate">
-                {currentDisplayName}
-              </span>
+              <div className="text-left min-w-0 leading-tight">
+                <p className="text-xs font-bold text-slate-900 max-w-[100px] sm:max-w-[150px] truncate">
+                  {currentDisplayName}
+                </p>
+                <p className="text-[10px] font-semibold text-blue-700 max-w-[100px] sm:max-w-[150px] truncate">
+                  {currentDesignation}
+                </p>
+              </div>
             </button>
 
             <button
               type="button"
               onClick={() => setLang((l) => (l === 'en' ? 'bn' : 'en'))}
-              className="px-2.5 sm:px-3 py-1.5 min-h-[36px] text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              className="px-2.5 sm:px-3 py-1.5 min-h-[40px] text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
             >
               {lang === 'en' ? 'বাংলা' : 'EN'}
             </button>
@@ -496,7 +515,7 @@ function WarehouseApp() {
               type="button"
               onClick={handleSignOut}
               title={user.email ? formatDisplayLoginId(user.email) : 'Sign out'}
-              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 min-h-[36px] text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 min-h-[40px] text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
             >
               <LogOut className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">
@@ -507,7 +526,7 @@ function WarehouseApp() {
         </div>
       </header>
 
-      <main className="flex-1 px-4 pt-5 pb-20 sm:px-6 lg:px-8 lg:py-8 max-w-7xl w-full mx-auto">
+      <main className="flex-1 px-4 pt-4 pb-20 sm:px-6 lg:px-8 lg:py-6 max-w-7xl w-full mx-auto">
         <MinimalWarehouseView
           lang={lang}
           products={products}
@@ -523,6 +542,9 @@ function WarehouseApp() {
           user={user}
           currentDisplayName={currentDisplayName}
           currentPhotoURL={currentPhotoURL}
+          currentDesignation={currentDesignation}
+          canEditStock={canEditStock}
+          assignedOutletId={assignedOutletId}
           isSuperAdmin={isSuperAdmin}
           allowedEmails={allowedEmails}
           loadingData={loadingData}

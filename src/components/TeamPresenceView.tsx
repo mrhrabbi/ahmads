@@ -33,6 +33,7 @@ interface TeamMemberDirectoryEntry {
   loginId: string;
   name: string;
   photoURL: string;
+  designation: string;
   role: TeamRole;
   online: boolean;
   activeOutletId: string;
@@ -108,6 +109,8 @@ export function TeamPresenceView({
         loginId: formatDisplayLoginId(em),
         name: pres?.displayName || m.name || formatDisplayLoginId(em),
         photoURL,
+        designation:
+          pres?.designation || m.designation || (m.slotId === 'slot_1' ? 'Super Admin' : 'Staff'),
         role: m.role,
         online: isOnline,
         activeOutletId: isOnline ? pres?.activeOutletId || '' : '',
@@ -128,6 +131,7 @@ export function TeamPresenceView({
         loginId: formatDisplayLoginId(em),
         name: p.displayName || formatDisplayLoginId(em),
         photoURL: sanitizePhotoUrl(p.photoURL || ''),
+        designation: p.designation || (em === ADMIN_EMAIL ? 'Super Admin' : 'Staff'),
         role: em === ADMIN_EMAIL ? 'admin' : p.role,
         online: isOnline,
         activeOutletId: isOnline ? p.activeOutletId || '' : '',
@@ -147,6 +151,7 @@ export function TeamPresenceView({
         loginId: formatDisplayLoginId(myEmail),
         name: pres?.displayName || currentUser.displayName || formatDisplayLoginId(myEmail),
         photoURL: sanitizePhotoUrl(pres?.photoURL || currentUser.photoURL || ''),
+        designation: pres?.designation || (myEmail === ADMIN_EMAIL ? 'Super Admin' : 'Staff'),
         role: myEmail === ADMIN_EMAIL ? 'admin' : 'operator',
         online: true,
         activeOutletId: pres?.activeOutletId || '',
@@ -361,7 +366,7 @@ export function TeamPresenceView({
                   </span>
                 </div>
                 <p className="text-xs font-mono text-slate-500">
-                  ID: {selectedUser.loginId} · {selectedUser.role.toUpperCase()}
+                  ID: {selectedUser.loginId} · {selectedUser.designation}
                 </p>
                 {selectedUser.online && selectedUser.activeOutletName && (
                   <p className="text-xs font-semibold text-blue-700 flex items-center gap-1.5">
@@ -584,7 +589,7 @@ export function TeamPresenceView({
                         </div>
 
                         <p className="text-xs font-mono text-slate-500 truncate">
-                          ID: {member.loginId} · {member.role.toUpperCase()}
+                          ID: {member.loginId} · <span className="font-sans font-semibold text-blue-700">{member.designation}</span>
                         </p>
 
                         {member.online ? (

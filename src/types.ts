@@ -57,8 +57,19 @@ export const BLUEPRINT_LIMITS = {
   emailMax: 120,
   orderNoMax: 32,
   photoURLMax: 65000,
+  proofImageMax: 220000,
+  designationMax: 60,
+  lalamoveMax: 120,
   chatTextMax: 1000,
 } as const;
+
+export type OrderStatus =
+  | 'pending_review'
+  | 'received'
+  | 'picking'
+  | 'ready_for_move'
+  | 'out_for_delivery'
+  | 'delivered';
 
 export const PRESENCE_ONLINE_WINDOW_MS = 75_000;
 
@@ -85,6 +96,10 @@ export interface TeamMember {
   email: string;
   name: string;
   role: TeamRole;
+  designation?: string;
+  canEditStock?: boolean;
+  assignedOutletId?: string;
+  assignedOutletName?: string;
   active: boolean;
   uid?: string;
   photoURL?: string;
@@ -99,6 +114,10 @@ export interface UserProfile {
   displayName: string;
   photoURL?: string;
   role: TeamRole;
+  designation?: string;
+  canEditStock?: boolean;
+  assignedOutletId?: string;
+  assignedOutletName?: string;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
 }
@@ -108,6 +127,7 @@ export interface UserPresence {
   email: string;
   displayName: string;
   photoURL?: string;
+  designation?: string;
   role: TeamRole;
   online: boolean;
   activeOutletId: string;
@@ -222,6 +242,23 @@ export interface DeliveryOrder {
   note: string;
   totalQty: number;
   itemCount: number;
+  status?: OrderStatus;
+  stockDeducted?: boolean;
+  receivedByUid?: string;
+  receivedByName?: string;
+  finalizedByUid?: string;
+  finalizedByName?: string;
+  pickerUid?: string;
+  pickerName?: string;
+  pickerEmail?: string;
+  pickedCount?: number;
+  lalamoveDriver?: string;
+  lalamoveBookedBy?: string;
+  dispatchedByName?: string;
+  deliveryProofUrl?: string;
+  deliveredByUid?: string;
+  deliveredByName?: string;
+  deliveredDateKey?: string;
   assignedUid: string;
   assignedName: string;
   assignedEmail: string;
@@ -248,6 +285,8 @@ export interface DeliveryOrderItem {
   unit: string;
   quantity: number;
   isAddOn: boolean;
+  picked?: boolean;
+  pickedByName?: string;
   addedByUid: string;
   addedByName: string;
   updatedByUid: string;

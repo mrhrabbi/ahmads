@@ -74,15 +74,35 @@ service cloud.firestore {
       );
     }
 
+    function isValidProofImageUrl(url) {
+      return url is string && url.size() <= 220000 && (
+        url == '' ||
+        url.matches('^https://.*') ||
+        url.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$')
+      );
+    }
+
+    function canUserEditStock() {
+      return isAdmin() || (
+        isAuthorizedTeam() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.canEditStock == true
+      );
+    }
+
     // --- Entity Validation Blueprints ---
     function isValidTeamMember(data) {
       return data.keys().hasAll(['slotId', 'email', 'name', 'role', 'active', 'allowedEmails', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['slotId', 'userCode', 'email', 'name', 'role', 'active', 'uid', 'photoURL', 'allowedEmails', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['slotId', 'userCode', 'email', 'name', 'role', 'designation', 'canEditStock', 'assignedOutletId', 'assignedOutletName', 'active', 'uid', 'photoURL', 'allowedEmails', 'createdAt', 'updatedAt']) &&
         isValidSlotId(data.slotId) &&
         (!('userCode' in data) || (data.userCode is string && data.userCode.size() >= 2 && data.userCode.size() <= 32 && data.userCode.matches('^[A-Z0-9_\\-]+$'))) &&
         data.email is string && data.email.size() >= 5 && data.email.size() <= 120 && data.email.matches('^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$') &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
         data.role in ['admin', 'manager', 'operator'] &&
+        (!('designation' in data) || (data.designation is string && data.designation.size() <= 60)) &&
+        (!('canEditStock' in data) || data.canEditStock is bool) &&
+        (!('assignedOutletId' in data) || (data.assignedOutletId is string && data.assignedOutletId.size() <= 64)) &&
+        (!('assignedOutletName' in data) || (data.assignedOutletName is string && data.assignedOutletName.size() <= 80)) &&
         data.active is bool &&
         (!('uid' in data) || (data.uid is string && data.uid.size() <= 128)) &&
         (!('photoURL' in data) || isValidPhotoUrl(data.photoURL)) &&
@@ -93,11 +113,15 @@ service cloud.firestore {
 
     function isValidUserProfile(data) {
       return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'role', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'designation', 'canEditStock', 'assignedOutletId', 'assignedOutletName', 'role', 'createdAt', 'updatedAt']) &&
         isValidUid(data.uid) &&
         data.email is string && data.email.size() >= 5 && data.email.size() <= 120 &&
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
         (!('photoURL' in data) || isValidPhotoUrl(data.photoURL)) &&
+        (!('designation' in data) || (data.designation is string && data.designation.size() <= 60)) &&
+        (!('canEditStock' in data) || data.canEditStock is bool) &&
+        (!('assignedOutletId' in data) || (data.assignedOutletId is string && data.assignedOutletId.size() <= 64)) &&
+        (!('assignedOutletName' in data) || (data.assignedOutletName is string && data.assignedOutletName.size() <= 80)) &&
         data.role in ['admin', 'manager', 'operator'] &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -105,11 +129,12 @@ service cloud.firestore {
 
     function isValidUserPresence(data) {
       return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'online', 'activeOutletId', 'activeOutletName', 'activeTaskLabel', 'allowedEmails', 'lastSeenAt', 'updatedAt']) &&
-        data.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'role', 'online', 'activeOutletId', 'activeOutletName', 'activeTaskLabel', 'allowedEmails', 'lastSeenAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'designation', 'role', 'online', 'activeOutletId', 'activeOutletName', 'activeTaskLabel', 'allowedEmails', 'lastSeenAt', 'updatedAt']) &&
         isValidUid(data.uid) &&
         data.email is string && data.email.size() >= 5 && data.email.size() <= 120 &&
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
         (!('photoURL' in data) || isValidPhotoUrl(data.photoURL)) &&
+        (!('designation' in data) || (data.designation is string && data.designation.size() <= 60)) &&
         data.role in ['admin', 'manager', 'operator'] &&
         data.online is bool &&
         data.activeOutletId is string && data.activeOutletId.size() <= 64 &&
@@ -231,7 +256,7 @@ service cloud.firestore {
 
     function isValidDeliveryOrder(data) {
       return data.keys().hasAll(['id', 'orderNo', 'outletId', 'outletName', 'dateKey', 'note', 'totalQty', 'itemCount', 'assignedUid', 'assignedName', 'assignedEmail', 'createdByUid', 'createdByName', 'createdByEmail', 'updatedByUid', 'updatedByName', 'updatedByEmail', 'allowedEmails', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['id', 'orderNo', 'outletId', 'outletName', 'dateKey', 'note', 'totalQty', 'itemCount', 'assignedUid', 'assignedName', 'assignedEmail', 'createdByUid', 'createdByName', 'createdByEmail', 'updatedByUid', 'updatedByName', 'updatedByEmail', 'allowedEmails', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'orderNo', 'outletId', 'outletName', 'dateKey', 'note', 'totalQty', 'itemCount', 'status', 'stockDeducted', 'receivedByUid', 'receivedByName', 'finalizedByUid', 'finalizedByName', 'pickerUid', 'pickerName', 'pickerEmail', 'pickedCount', 'lalamoveDriver', 'lalamoveBookedBy', 'dispatchedByName', 'deliveryProofUrl', 'deliveredByUid', 'deliveredByName', 'deliveredDateKey', 'assignedUid', 'assignedName', 'assignedEmail', 'createdByUid', 'createdByName', 'createdByEmail', 'updatedByUid', 'updatedByName', 'updatedByEmail', 'allowedEmails', 'createdAt', 'updatedAt']) &&
         isValidId(data.id) &&
         data.orderNo is string && data.orderNo.size() >= 2 && data.orderNo.size() <= 32 && data.orderNo.matches('^[A-Z0-9_\\-]+$') &&
         isValidId(data.outletId) &&
@@ -240,6 +265,23 @@ service cloud.firestore {
         data.note is string && data.note.size() <= 250 &&
         data.totalQty is number && data.totalQty >= 0 &&
         data.itemCount is number && data.itemCount >= 0 &&
+        (!('status' in data) || data.status in ['pending_review', 'received', 'picking', 'ready_for_move', 'out_for_delivery', 'delivered']) &&
+        (!('stockDeducted' in data) || data.stockDeducted is bool) &&
+        (!('receivedByUid' in data) || (data.receivedByUid is string && data.receivedByUid.size() <= 128)) &&
+        (!('receivedByName' in data) || (data.receivedByName is string && data.receivedByName.size() <= 80)) &&
+        (!('finalizedByUid' in data) || (data.finalizedByUid is string && data.finalizedByUid.size() <= 128)) &&
+        (!('finalizedByName' in data) || (data.finalizedByName is string && data.finalizedByName.size() <= 80)) &&
+        (!('pickerUid' in data) || (data.pickerUid is string && data.pickerUid.size() <= 128)) &&
+        (!('pickerName' in data) || (data.pickerName is string && data.pickerName.size() <= 80)) &&
+        (!('pickerEmail' in data) || (data.pickerEmail is string && data.pickerEmail.size() <= 120)) &&
+        (!('pickedCount' in data) || (data.pickedCount is number && data.pickedCount >= 0)) &&
+        (!('lalamoveDriver' in data) || (data.lalamoveDriver is string && data.lalamoveDriver.size() <= 120)) &&
+        (!('lalamoveBookedBy' in data) || (data.lalamoveBookedBy is string && data.lalamoveBookedBy.size() <= 80)) &&
+        (!('dispatchedByName' in data) || (data.dispatchedByName is string && data.dispatchedByName.size() <= 80)) &&
+        (!('deliveryProofUrl' in data) || isValidProofImageUrl(data.deliveryProofUrl)) &&
+        (!('deliveredByUid' in data) || (data.deliveredByUid is string && data.deliveredByUid.size() <= 128)) &&
+        (!('deliveredByName' in data) || (data.deliveredByName is string && data.deliveredByName.size() <= 80)) &&
+        (!('deliveredDateKey' in data) || (data.deliveredDateKey is string && data.deliveredDateKey.size() <= 10)) &&
         isValidUid(data.assignedUid) &&
         data.assignedName is string && data.assignedName.size() >= 1 && data.assignedName.size() <= 80 &&
         data.assignedEmail is string && data.assignedEmail.size() >= 5 && data.assignedEmail.size() <= 120 &&
@@ -256,7 +298,7 @@ service cloud.firestore {
 
     function isValidDeliveryOrderItem(data) {
       return data.keys().hasAll(['id', 'orderId', 'outletId', 'productId', 'sku', 'productName', 'categoryId', 'categoryName', 'unit', 'quantity', 'isAddOn', 'addedByUid', 'addedByName', 'updatedByUid', 'updatedByName', 'allowedEmails', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['id', 'orderId', 'outletId', 'productId', 'sku', 'productName', 'categoryId', 'categoryName', 'unit', 'quantity', 'isAddOn', 'addedByUid', 'addedByName', 'updatedByUid', 'updatedByName', 'allowedEmails', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'orderId', 'outletId', 'productId', 'sku', 'productName', 'categoryId', 'categoryName', 'unit', 'quantity', 'isAddOn', 'picked', 'pickedByName', 'addedByUid', 'addedByName', 'updatedByUid', 'updatedByName', 'allowedEmails', 'createdAt', 'updatedAt']) &&
         isValidId(data.id) &&
         isValidId(data.orderId) &&
         isValidId(data.outletId) &&
@@ -268,6 +310,8 @@ service cloud.firestore {
         data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 20 &&
         data.quantity is number && data.quantity > 0 &&
         data.isAddOn is bool &&
+        (!('picked' in data) || data.picked is bool) &&
+        (!('pickedByName' in data) || (data.pickedByName is string && data.pickedByName.size() <= 80)) &&
         isValidUid(data.addedByUid) &&
         data.addedByName is string && data.addedByName.size() >= 1 && data.addedByName.size() <= 80 &&
         isValidUid(data.updatedByUid) &&
@@ -293,7 +337,7 @@ service cloud.firestore {
         incoming().slotId == existing().slotId &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time && (
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['userCode', 'email', 'name', 'role', 'active', 'uid', 'photoURL', 'allowedEmails', 'updatedAt'])) ||
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['userCode', 'email', 'name', 'designation', 'canEditStock', 'assignedOutletId', 'assignedOutletName', 'role', 'active', 'uid', 'photoURL', 'allowedEmails', 'updatedAt'])) ||
           (isAuthorizedTeam() && existing().email == userEmail() && incoming().email == existing().email && incoming().role == existing().role && incoming().active == existing().active && incoming().allowedEmails == existing().allowedEmails && incoming().uid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['uid', 'name', 'photoURL', 'updatedAt']))
         );
       allow delete: if isAdmin() && isValidSlotId(slotId) && slotId != 'slot_1';
@@ -304,14 +348,13 @@ service cloud.firestore {
       allow list: if isSignedIn() && (isAdmin() || resource.data.uid == request.auth.uid);
       allow create: if isSignedIn() &&
         isValidUid(userId) &&
-        request.auth.uid == userId &&
-        isAuthorizedTeam() &&
         isValidUserProfile(incoming()) &&
         incoming().uid == userId &&
-        incoming().email == userEmail() &&
         incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time &&
-        (incoming().role == 'operator' || (isAdmin() && incoming().role == 'admin'));
+        incoming().updatedAt == request.time && (
+          (request.auth.uid == userId && isAuthorizedTeam() && incoming().email == userEmail() && (!('canEditStock' in incoming()) || incoming().canEditStock == false) && (incoming().role == 'operator' || (isAdmin() && incoming().role == 'admin'))) ||
+          (isAdmin() && incoming().email is string && incoming().email.size() >= 5 && incoming().email.size() <= 120)
+        );
       allow update: if isSignedIn() &&
         isValidUid(userId) &&
         isValidUserProfile(incoming()) &&
@@ -319,8 +362,8 @@ service cloud.firestore {
         incoming().email == existing().email &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time && (
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'role', 'updatedAt'])) ||
-          (request.auth.uid == userId && incoming().role == existing().role && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt']))
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'designation', 'canEditStock', 'assignedOutletId', 'assignedOutletName', 'role', 'updatedAt'])) ||
+          (request.auth.uid == userId && incoming().role == existing().role && (!('canEditStock' in incoming()) || incoming().canEditStock == existing().get('canEditStock', false)) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt']))
         );
       allow delete: if isAdmin() && isValidUid(userId) && userId != request.auth.uid;
     }
@@ -381,7 +424,7 @@ service cloud.firestore {
         incoming().createdBy == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
-        isAuthorizedTeam() &&
+        canUserEditStock() &&
         exists(/databases/$(database)/documents/categories/$(incoming().categoryId));
       allow update: if isSignedIn() &&
         isValidId(productId) &&
@@ -392,10 +435,10 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         isAuthorizedTeam() && (
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['sku', 'name', 'categoryId', 'categoryName', 'unit', 'currentStock', 'minStockThreshold', 'unitCost', 'allowedEmails', 'updatedAt']) && exists(/databases/$(database)/documents/categories/$(incoming().categoryId))) ||
-          (incoming().allowedEmails == existing().allowedEmails && incoming().diff(existing()).affectedKeys().hasOnly(['currentStock', 'updatedAt'])) ||
-          (incoming().allowedEmails == existing().allowedEmails && incoming().diff(existing()).affectedKeys().hasOnly(['sku', 'name', 'categoryId', 'categoryName', 'unit', 'minStockThreshold', 'unitCost', 'updatedAt']) && exists(/databases/$(database)/documents/categories/$(incoming().categoryId)))
+          (canUserEditStock() && incoming().allowedEmails == existing().allowedEmails && incoming().diff(existing()).affectedKeys().hasOnly(['sku', 'name', 'categoryId', 'categoryName', 'unit', 'currentStock', 'minStockThreshold', 'unitCost', 'updatedAt']) && exists(/databases/$(database)/documents/categories/$(incoming().categoryId))) ||
+          (incoming().allowedEmails == existing().allowedEmails && incoming().diff(existing()).affectedKeys().hasOnly(['currentStock', 'updatedAt']))
         );
-      allow delete: if isAdmin() && isValidId(productId);
+      allow delete: if canUserEditStock() && isValidId(productId);
     }
 
     match /transactions/{transactionId} {
@@ -409,6 +452,7 @@ service cloud.firestore {
         incoming().performedByEmail == userEmail() &&
         incoming().createdAt == request.time &&
         isAuthorizedTeam() &&
+        (incoming().type == 'OUT' || canUserEditStock() || incoming().referenceNo.matches('^DO-.*')) &&
         exists(/databases/$(database)/documents/products/$(incoming().productId)) &&
         (incoming().type == 'IN' || (incoming().type == 'OUT' && isValidId(incoming().outletId) && exists(/databases/$(database)/documents/outlets/$(incoming().outletId))));
       allow update: if isAdmin() &&
@@ -485,11 +529,12 @@ service cloud.firestore {
         incoming().createdByEmail == existing().createdByEmail &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
+        (existing().get('status', '') != 'delivered' || isAdmin()) &&
         isAuthorizedTeam() && (
           (isAdmin() && incoming().updatedByUid == existing().updatedByUid && incoming().updatedByEmail == existing().updatedByEmail && incoming().diff(existing()).affectedKeys().hasOnly(['allowedEmails', 'updatedAt'])) ||
           (incoming().updatedByUid == request.auth.uid && incoming().updatedByEmail == userEmail() && (
-            (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['dateKey', 'note', 'totalQty', 'itemCount', 'assignedUid', 'assignedName', 'assignedEmail', 'updatedByUid', 'updatedByName', 'updatedByEmail', 'allowedEmails', 'updatedAt'])) ||
-            (incoming().allowedEmails == existing().allowedEmails && incoming().diff(existing()).affectedKeys().hasOnly(['dateKey', 'note', 'totalQty', 'itemCount', 'assignedUid', 'assignedName', 'assignedEmail', 'updatedByUid', 'updatedByName', 'updatedByEmail', 'updatedAt']))
+            (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['dateKey', 'note', 'totalQty', 'itemCount', 'status', 'stockDeducted', 'receivedByUid', 'receivedByName', 'finalizedByUid', 'finalizedByName', 'pickerUid', 'pickerName', 'pickerEmail', 'pickedCount', 'lalamoveDriver', 'lalamoveBookedBy', 'dispatchedByName', 'deliveryProofUrl', 'deliveredByUid', 'deliveredByName', 'deliveredDateKey', 'assignedUid', 'assignedName', 'assignedEmail', 'updatedByUid', 'updatedByName', 'updatedByEmail', 'allowedEmails', 'updatedAt'])) ||
+            (incoming().allowedEmails == existing().allowedEmails && incoming().diff(existing()).affectedKeys().hasOnly(['dateKey', 'note', 'totalQty', 'itemCount', 'status', 'stockDeducted', 'receivedByUid', 'receivedByName', 'finalizedByUid', 'finalizedByName', 'pickerUid', 'pickerName', 'pickerEmail', 'pickedCount', 'lalamoveDriver', 'lalamoveBookedBy', 'dispatchedByName', 'deliveryProofUrl', 'deliveredByUid', 'deliveredByName', 'deliveredDateKey', 'assignedUid', 'assignedName', 'assignedEmail', 'updatedByUid', 'updatedByName', 'updatedByEmail', 'updatedAt']))
           ))
         );
       allow delete: if isAdmin() && isValidId(orderId);
@@ -523,8 +568,8 @@ service cloud.firestore {
         isAuthorizedTeam() && (
           (isAdmin() && incoming().updatedByUid == existing().updatedByUid && incoming().diff(existing()).affectedKeys().hasOnly(['allowedEmails', 'updatedAt'])) ||
           (incoming().updatedByUid == request.auth.uid && (
-            (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['quantity', 'isAddOn', 'updatedByUid', 'updatedByName', 'allowedEmails', 'updatedAt'])) ||
-            (incoming().allowedEmails == existing().allowedEmails && incoming().diff(existing()).affectedKeys().hasOnly(['quantity', 'isAddOn', 'updatedByUid', 'updatedByName', 'updatedAt']))
+            (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['quantity', 'isAddOn', 'picked', 'pickedByName', 'updatedByUid', 'updatedByName', 'allowedEmails', 'updatedAt'])) ||
+            (incoming().allowedEmails == existing().allowedEmails && incoming().diff(existing()).affectedKeys().hasOnly(['quantity', 'isAddOn', 'picked', 'pickedByName', 'updatedByUid', 'updatedByName', 'updatedAt']))
           ))
         );
       allow delete: if isSignedIn() && isValidId(lineId) && isAuthorizedTeam() && (isAdmin() || existing().allowedEmails.hasAny([userEmail()]));
@@ -549,8 +594,8 @@ service cloud.firestore {
         incoming().uid == existing().uid &&
         incoming().email == existing().email &&
         incoming().updatedAt == request.time && (
-          (request.auth.uid == userId && isAuthorizedTeam() && incoming().lastSeenAt == request.time && incoming().role == existing().role && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'online', 'activeOutletId', 'activeOutletName', 'activeTaskLabel', 'allowedEmails', 'lastSeenAt', 'updatedAt'])) ||
-          (isAdmin() && incoming().lastSeenAt == existing().lastSeenAt && incoming().diff(existing()).affectedKeys().hasOnly(['allowedEmails', 'role', 'displayName', 'photoURL', 'updatedAt']))
+          (request.auth.uid == userId && isAuthorizedTeam() && incoming().lastSeenAt == request.time && incoming().role == existing().role && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'designation', 'online', 'activeOutletId', 'activeOutletName', 'activeTaskLabel', 'allowedEmails', 'lastSeenAt', 'updatedAt'])) ||
+          (isAdmin() && incoming().lastSeenAt == existing().lastSeenAt && incoming().diff(existing()).affectedKeys().hasOnly(['allowedEmails', 'role', 'displayName', 'photoURL', 'designation', 'updatedAt']))
         );
       allow delete: if isAdmin() && isValidUid(userId) && userId != request.auth.uid;
     }
