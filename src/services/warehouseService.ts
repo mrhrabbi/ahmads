@@ -1919,11 +1919,13 @@ export async function finalizeOrderToWarehouse(params: {
   performedByEmail: string;
   allowedEmails: string[];
 }): Promise<void> {
+  const roundQty = (n: number): number => Math.round(n * 10000) / 10000;
+
   const updatedMap = new Map<string, number>();
   for (const item of params.finalItems) {
-    const qty = Number(item.quantity);
+    const qty = roundQty(Number(item.quantity));
     if (!Number.isFinite(qty) || qty <= 0) continue;
-    updatedMap.set(item.productId, (updatedMap.get(item.productId) || 0) + qty);
+    updatedMap.set(item.productId, roundQty((updatedMap.get(item.productId) || 0) + qty));
   }
   if (updatedMap.size === 0) {
     throw new Error('Final list must include at least one item with quantity greater than 0.');
@@ -1953,13 +1955,13 @@ export async function finalizeOrderToWarehouse(params: {
       const liveOrder = orderSnap.data() as DeliveryOrder;
       const alreadyDeducted = Boolean(liveOrder.stockDeducted);
       const orderAllowed = liveOrder.allowedEmails?.length
-        ? liveOrder.allowedEmails
+        ? normalizeAllowedEmails(liveOrder.allowedEmails)
         : normalizeAllowedEmails(params.allowedEmails);
 
       const states = new Map<
         string,
         {
-          product: Product;
+          product: Product | null;
           ref: ReturnType<typeof doc>;
           lineRef: ReturnType<typeof doc>;
           lineExists: boolean;
@@ -1968,23 +1970,36 @@ export async function finalizeOrderToWarehouse(params: {
       >();
 
       for (const productId of allProductIds) {
-        const productRef = doc(db, 'products', productId);
-        const pSnap = await transaction.get(productRef);
-        if (!pSnap.exists()) {
-          throw new Error('One of the items no longer exists in Stock Now.');
-        }
-        const product = pSnap.data() as Product;
+        const newQty = updatedMap.get(productId) || 0;
         const lineId = existingMap.get(productId)?.id || makeOrderItemId(liveOrder.id, productId);
         const lineRef = doc(db, 'deliveryOrderItems', lineId);
         const lineSnap = await transaction.get(lineRef);
         const liveLine = lineSnap.exists() ? (lineSnap.data() as DeliveryOrderItem) : null;
-        const oldQty = alreadyDeducted && liveLine ? Number(liveLine.quantity) || 0 : 0;
-        const newQty = updatedMap.get(productId) || 0;
-        const stockDelta = newQty - oldQty;
+        const oldQty = alreadyDeducted && liveLine ? roundQty(Number(liveLine.quantity) || 0) : 0;
+        const stockDelta = roundQty(newQty - oldQty);
 
-        if (stockDelta > 0 && (Number(product.currentStock) || 0) < stockDelta) {
+        const productRef = doc(db, 'products', productId);
+        const pSnap = await transaction.get(productRef);
+        if (!pSnap.exists()) {
+          if (newQty === 0 && oldQty === 0) {
+            states.set(productId, {
+              product: null,
+              ref: productRef,
+              lineRef,
+              lineExists: lineSnap.exists(),
+              oldQty: 0,
+            });
+            continue;
+          }
+          throw new Error('One of the items no longer exists in Stock Now.');
+        }
+
+        const product = pSnap.data() as Product;
+        const currentStock = roundQty(Number(product.currentStock) || 0);
+
+        if (stockDelta > 0 && currentStock + 0.0001 < stockDelta) {
           throw new Error(
-            `Insufficient stock for ${product.name}: need ${stockDelta}, available ${product.currentStock} ${product.unit}.`,
+            `Insufficient stock for ${product.name}: need ${stockDelta}, available ${currentStock} ${product.unit}.`,
           );
         }
 
@@ -2003,16 +2018,16 @@ export async function finalizeOrderToWarehouse(params: {
       for (const productId of allProductIds) {
         const st = states.get(productId)!;
         const newQty = updatedMap.get(productId) || 0;
-        const stockDelta = newQty - st.oldQty;
+        const stockDelta = roundQty(newQty - st.oldQty);
 
         if (newQty > 0) {
-          totalQty += newQty;
+          totalQty = roundQty(totalQty + newQty);
           itemCount += 1;
         }
 
-        if (stockDelta !== 0) {
-          const prevStock = Number(st.product.currentStock) || 0;
-          const nextStock = prevStock - stockDelta;
+        if (stockDelta !== 0 && st.product) {
+          const prevStock = roundQty(Number(st.product.currentStock) || 0);
+          const nextStock = Math.max(0, roundQty(prevStock - stockDelta));
           transaction.update(st.ref, {
             currentStock: nextStock,
             updatedAt: serverTimestamp(),
@@ -2044,7 +2059,7 @@ export async function finalizeOrderToWarehouse(params: {
               createdAt: serverTimestamp(),
             });
           } else {
-            const retQty = Math.abs(stockDelta);
+            const retQty = roundQty(Math.abs(stockDelta));
             transaction.set(doc(db, 'transactions', txId), {
               id: txId,
               type: 'IN',
@@ -2085,7 +2100,7 @@ export async function finalizeOrderToWarehouse(params: {
             updatedByName: cleanPerformerName,
             updatedAt: serverTimestamp(),
           });
-        } else if (newQty > 0 && !st.lineExists) {
+        } else if (newQty > 0 && !st.lineExists && st.product) {
           const lineId = makeOrderItemId(liveOrder.id, st.product.id);
           transaction.set(st.lineRef, {
             id: lineId,
@@ -2112,14 +2127,26 @@ export async function finalizeOrderToWarehouse(params: {
         }
       }
 
+      const cleanPickerUid =
+        params.pickerUser?.uid.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128) || '';
+      const cleanPickerName = (params.pickerUser?.name || '')
+        .trim()
+        .slice(0, BLUEPRINT_LIMITS.userNameMax);
+      const rawPickerEmail = (params.pickerUser?.email || '')
+        .trim()
+        .toLowerCase()
+        .slice(0, BLUEPRINT_LIMITS.emailMax);
+      const cleanPickerEmail =
+        rawPickerEmail.length >= 5 ? rawPickerEmail : cleanPerformerEmail;
+
       const pickerUpdate = params.pickerUser
         ? {
-            pickerUid: params.pickerUser.uid.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128) || params.performedByUid,
-            pickerName: params.pickerUser.name.trim().slice(0, BLUEPRINT_LIMITS.userNameMax),
-            pickerEmail: params.pickerUser.email.trim().toLowerCase().slice(0, BLUEPRINT_LIMITS.emailMax),
-            assignedUid: params.pickerUser.uid.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128) || liveOrder.assignedUid,
-            assignedName: params.pickerUser.name.trim().slice(0, BLUEPRINT_LIMITS.userNameMax) || liveOrder.assignedName,
-            assignedEmail: params.pickerUser.email.trim().toLowerCase().slice(0, BLUEPRINT_LIMITS.emailMax) || liveOrder.assignedEmail,
+            pickerUid: cleanPickerUid || params.performedByUid,
+            pickerName: cleanPickerName || cleanPerformerName,
+            pickerEmail: cleanPickerEmail,
+            assignedUid: cleanPickerUid || liveOrder.assignedUid || params.performedByUid,
+            assignedName: cleanPickerName || liveOrder.assignedName || cleanPerformerName,
+            assignedEmail: cleanPickerEmail || liveOrder.assignedEmail || cleanPerformerEmail,
           }
         : {};
 
@@ -2142,7 +2169,13 @@ export async function finalizeOrderToWarehouse(params: {
       });
     });
   } catch (error) {
-    if (error instanceof Error && error.message.startsWith('Insufficient stock')) {
+    if (
+      error instanceof Error &&
+      (error.message.startsWith('Insufficient stock') ||
+        error.message.startsWith('Order no longer') ||
+        error.message.startsWith('One of the items') ||
+        error.message.startsWith('Final list must'))
+    ) {
       throw error;
     }
     handleFirestoreError(error, OperationType.WRITE, `deliveryOrders/${params.order.id}`);
@@ -2166,9 +2199,12 @@ export async function assignWarehousePicker(params: {
     params.picker.uid.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128) || params.performedByUid;
   const cleanPickerName =
     params.picker.name.trim().slice(0, BLUEPRINT_LIMITS.userNameMax) || cleanPerformerName;
+  const rawPickerEmail = params.picker.email
+    .trim()
+    .toLowerCase()
+    .slice(0, BLUEPRINT_LIMITS.emailMax);
   const cleanPickerEmail =
-    params.picker.email.trim().toLowerCase().slice(0, BLUEPRINT_LIMITS.emailMax) ||
-    cleanPerformerEmail;
+    rawPickerEmail.length >= 5 ? rawPickerEmail : cleanPerformerEmail;
 
   try {
     await updateDoc(doc(db, 'deliveryOrders', params.orderId), {
@@ -2500,30 +2536,24 @@ async function syncAllowedEmailsAcrossWarehouse(nextAllowedEmails: string[]): Pr
   const cleanEmails = normalizeAllowedEmails(nextAllowedEmails);
   const collectionNames = [
     'teamMembers',
-    'categories',
     'outlets',
+    'categories',
     'products',
-    'transactions',
-    'outletDispatchItems',
     'deliveryOrders',
     'deliveryOrderItems',
+    'outletDispatchItems',
+    'transactions',
     'userPresence',
     'chatMessages',
   ] as const;
 
-  let batch = writeBatch(db);
-  let opCount = 0;
-
-  const commitIfFull = async () => {
-    if (opCount >= 400) {
-      await batch.commit();
-      batch = writeBatch(db);
-      opCount = 0;
-    }
-  };
-
   for (const colName of collectionNames) {
     const snap = await getDocs(collection(db, colName));
+    if (snap.empty) continue;
+
+    let batch = writeBatch(db);
+    let opCount = 0;
+
     for (const d of snap.docs) {
       if (colName === 'chatMessages') {
         const msgData = d.data() as Partial<ChatMessage>;
@@ -2538,12 +2568,16 @@ async function syncAllowedEmailsAcrossWarehouse(nextAllowedEmails: string[]): Pr
         });
       }
       opCount++;
-      await commitIfFull();
+      if (opCount >= 400) {
+        await batch.commit();
+        batch = writeBatch(db);
+        opCount = 0;
+      }
     }
-  }
 
-  if (opCount > 0) {
-    await batch.commit();
+    if (opCount > 0) {
+      await batch.commit();
+    }
   }
 }
 

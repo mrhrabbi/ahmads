@@ -119,6 +119,11 @@ export function TeamView({
     setMemberRole(preset.teamRole);
     setAssignedModules([...preset.defaultModules]);
     setCanEditStock(preset.defaultCanEditStock);
+    if (preset.requiresOutlet) {
+      setAssignedOutletId((prev) => prev || activeOutlets[0]?.id || '');
+    } else {
+      setAssignedOutletId('');
+    }
   };
 
   const toggleModule = (modId: AppModuleId) => {
@@ -197,7 +202,12 @@ export function TeamView({
 
     setBusy(true);
     try {
-      const matchedOutlet = outlets.find((o) => o.id === assignedOutletId);
+      const keepOutletLock =
+        isNonAdminSlot &&
+        (presetKey === 'outlet_manager' || assignedModules.includes('outlet-order'));
+      const matchedOutlet = keepOutletLock
+        ? outlets.find((o) => o.id === assignedOutletId)
+        : undefined;
       const updatedAllowed = await saveTeamMemberSlot({
         slotId: editingSlotId,
         userCode: loginId.includes('@') ? undefined : loginId,

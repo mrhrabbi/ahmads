@@ -1,4 +1,5 @@
 import {
+  AlertTriangle,
   ArrowLeft,
   Camera,
   Check,
@@ -30,6 +31,7 @@ import {
 } from '../services/warehouseService';
 import {
   formatDisplayLoginId,
+  resolveUserModules,
   type DeliveryOrder,
   type DeliveryOrderItem,
   type Language,
@@ -82,6 +84,26 @@ function defaultStageForMode(mode: PipelineModuleId): StageTab {
   if (mode === 'order-receive') return 'new';
   if (mode === 'warehouse-pick') return 'picking';
   return 'ready_for_move';
+}
+
+function formatPipelineError(err: unknown, isMs: boolean, fallback: string): string {
+  const raw = err instanceof Error ? err.message : String(err || '');
+  let message = raw.trim();
+  if (message.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(message) as { error?: string };
+      if (parsed?.error) message = parsed.error;
+    } catch {
+      // Keep original message
+    }
+  }
+  const lower = message.toLowerCase();
+  if (lower.includes('missing or insufficient permissions') || lower.includes('permission-denied')) {
+    return isMs
+      ? 'Kebenaran tidak mencukupi untuk tindakan ini. Sila semak peranan pengguna dengan Super Admin atau cuba log masuk semula.'
+      : 'Permission denied for this action. Please verify your assigned role with Super Admin or sign in again.';
+  }
+  return message || fallback;
 }
 
 export function OrderPipelineView({
@@ -152,15 +174,39 @@ export function OrderPipelineView({
     'Staff';
 
   const assignableStaff = useMemo(() => {
-    const map = new Map<string, { uid: string; name: string; email: string; designation: string }>();
+    const map = new Map<
+      string,
+      {
+        uid: string;
+        name: string;
+        email: string;
+        designation: string;
+        isWarehousePicker: boolean;
+      }
+    >();
     for (const m of teamMembers) {
       if (!m.active) continue;
       const em = m.email.trim().toLowerCase();
+      const mods = resolveUserModules({
+        isSuperAdmin: m.slotId === 'slot_1',
+        assignedModules: m.assignedModules,
+        designation: m.designation,
+        assignedOutletId: m.assignedOutletId,
+      });
+      const desig = (m.designation || m.role || 'Staff').trim();
+      const desigLower = desig.toLowerCase();
+      const isWarehousePicker =
+        m.slotId !== 'slot_1' &&
+        (mods.includes('warehouse-pick') ||
+          desigLower.includes('warehouse') ||
+          desigLower.includes('picker') ||
+          desigLower.includes('gudang'));
       map.set(em, {
         uid: m.uid || m.slotId,
         name: m.name,
         email: em,
-        designation: m.designation || m.role,
+        designation: desig,
+        isWarehousePicker,
       });
     }
     if (performerEmail && !map.has(performerEmail)) {
@@ -169,13 +215,24 @@ export function OrderPipelineView({
         name: performerName,
         email: performerEmail,
         designation: isSuperAdmin ? 'Super Admin' : 'Staff',
+        isWarehousePicker: false,
       });
     } else if (performerEmail && map.has(performerEmail)) {
       const existing = map.get(performerEmail)!;
       map.set(performerEmail, { ...existing, uid: user.uid });
     }
-    return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
+    return Array.from(map.values()).sort((a, b) => {
+      if (a.isWarehousePicker !== b.isWarehousePicker) {
+        return a.isWarehousePicker ? -1 : 1;
+      }
+      return a.name.localeCompare(b.name);
+    });
   }, [teamMembers, user, performerEmail, performerName, isSuperAdmin]);
+
+  const warehousePickers = useMemo(
+    () => assignableStaff.filter((s) => s.isWarehousePicker),
+    [assignableStaff],
+  );
 
   const orderItemsByOrderId = useMemo(() => {
     const map = new Map<string, DeliveryOrderItem[]>();
@@ -325,16 +382,24 @@ export function OrderPipelineView({
     }
   };
 
+  const productById = useMemo(() => {
+    const map = new Map<string, Product>();
+    for (const p of products) map.set(p.id, p);
+    return map;
+  }, [products]);
+
   const openFinalizeModal = (order: DeliveryOrder) => {
     if (!canReceive) return;
     const lines = orderItemsByOrderId.get(order.id) || [];
     const map: Record<string, string> = {};
     for (const line of lines) {
-      if (line.quantity > 0) map[line.productId] = String(line.quantity);
+      if (line.quantity > 0 && productById.has(line.productId)) {
+        map[line.productId] = String(line.quantity);
+      }
     }
     setFinalQtyMap(map);
     setFinalNote(order.note || '');
-    setFinalPickerEmail(order.pickerEmail || '');
+    setFinalPickerEmail((order.pickerEmail || '').trim().toLowerCase());
     setFinalAddSearch('');
     setFinalError(null);
     setFinalizingOrder(order);
@@ -344,6 +409,41 @@ export function OrderPipelineView({
     () => (finalizingOrder ? orderItemsByOrderId.get(finalizingOrder.id) || [] : []),
     [finalizingOrder, orderItemsByOrderId],
   );
+
+  const finalStockShortages = useMemo(() => {
+    const shortages: Array<{ product: Product; requested: number; available: number }> = [];
+    for (const [productId, raw] of Object.entries(finalQtyMap)) {
+      const qty = Number(raw);
+      if (!Number.isFinite(qty) || qty <= 0) continue;
+      const prod = productById.get(productId);
+      if (!prod) continue;
+      const available = Math.max(0, Number(prod.currentStock) || 0);
+      if (qty > available + 0.0001) {
+        shortages.push({ product: prod, requested: qty, available });
+      }
+    }
+    return shortages;
+  }, [finalQtyMap, productById]);
+
+  const handleMatchAllAvailableStock = () => {
+    setFinalError(null);
+    setFinalQtyMap((prev) => {
+      const next: Record<string, string> = {};
+      for (const [productId, raw] of Object.entries(prev)) {
+        const qty = Number(raw);
+        if (!Number.isFinite(qty) || qty <= 0) continue;
+        const prod = productById.get(productId);
+        if (!prod) continue;
+        const available = Math.max(0, Number(prod.currentStock) || 0);
+        if (available <= 0) continue;
+        const clamped = Math.min(qty, available);
+        if (clamped > 0) {
+          next[productId] = String(clamped);
+        }
+      }
+      return next;
+    });
+  };
 
   const productsAvailableForFinalList = useMemo(() => {
     const q = finalAddSearch.trim().toLowerCase();
@@ -360,9 +460,11 @@ export function OrderPipelineView({
         );
       })
       .sort((a, b) => {
-        const aSel = Number(finalQtyMap[a.id] || 0) > 0 ? 0 : 1;
-        const bSel = Number(finalQtyMap[b.id] || 0) > 0 ? 0 : 1;
-        if (aSel !== bSel) return aSel - bSel;
+        const aQty = Number(finalQtyMap[a.id] || 0);
+        const bQty = Number(finalQtyMap[b.id] || 0);
+        const aShort = aQty > (Number(a.currentStock) || 0) ? 0 : aQty > 0 ? 1 : 2;
+        const bShort = bQty > (Number(b.currentStock) || 0) ? 0 : bQty > 0 ? 1 : 2;
+        if (aShort !== bShort) return aShort - bShort;
         return a.categoryName.localeCompare(b.categoryName) || a.sku.localeCompare(b.sku);
       });
   }, [products, finalQtyMap, finalAddSearch]);
@@ -374,7 +476,7 @@ export function OrderPipelineView({
     const finalItems: Array<{ productId: string; quantity: number }> = [];
     for (const [productId, raw] of Object.entries(finalQtyMap)) {
       const qty = Number(raw);
-      if (Number.isFinite(qty) && qty > 0) {
+      if (Number.isFinite(qty) && qty > 0 && productById.has(productId)) {
         finalItems.push({ productId, quantity: qty });
       }
     }
@@ -382,13 +484,26 @@ export function OrderPipelineView({
     if (finalItems.length === 0) {
       setFinalError(
         isMs
-          ? 'Senarai akhir mesti mempunyai sekurang-kurangnya satu item.'
-          : 'Final list must include at least one item.',
+          ? 'Senarai akhir mesti mempunyai sekurang-kurangnya satu item tersedia.'
+          : 'Final list must include at least one available item.',
       );
       return;
     }
 
-    const picker = assignableStaff.find((s) => s.email === finalPickerEmail.toLowerCase()) || null;
+    if (finalStockShortages.length > 0) {
+      const first = finalStockShortages[0];
+      setFinalError(
+        isMs
+          ? `Stok tidak mencukupi untuk ${first.product.name} (diminta ${first.requested}, tersedia ${first.available} ${first.product.unit}). Tekan "Laraskan ke Stok Tersedia" di atas.`
+          : `Insufficient stock for ${first.product.name} (requested ${first.requested}, available ${first.available} ${first.product.unit}). Tap "Match Available Stock" above to adjust.`,
+      );
+      return;
+    }
+
+    const cleanPickerTarget = finalPickerEmail.trim().toLowerCase();
+    const picker = cleanPickerTarget
+      ? assignableStaff.find((s) => s.email === cleanPickerTarget) || null
+      : null;
 
     setBusyId(finalizingOrder.id);
     try {
@@ -411,20 +526,26 @@ export function OrderPipelineView({
         setStageTab('picking');
       }
       onToast(
-        isMs
-          ? `Senarai akhir ${outletName} (${orderNo}) dihantar ke Pilihan Gudang & ditolak daripada stok.`
-          : `Final list for ${outletName} (${orderNo}) sent to Warehouse Picking & deducted from stock.`,
+        picker
+          ? isMs
+            ? `Senarai akhir ${outletName} (${orderNo}) dihantar & ditugaskan kepada ${picker.name}.`
+            : `Final list for ${outletName} (${orderNo}) sent & assigned to ${picker.name}.`
+          : isMs
+            ? `Senarai akhir ${outletName} (${orderNo}) dihantar ke Pilihan Gudang & ditolak daripada stok.`
+            : `Final list for ${outletName} (${orderNo}) sent to Warehouse Picking & deducted from stock.`,
       );
     } catch (err) {
-      setFinalError(err instanceof Error ? err.message : 'Unable to finalize order.');
+      setFinalError(formatPipelineError(err, isMs, 'Unable to finalize order.'));
     } finally {
       setBusyId(null);
     }
   };
 
   const handleAssignPicker = async (order: DeliveryOrder, targetEmail: string) => {
-    if (!canPick) return;
-    const picker = assignableStaff.find((s) => s.email === targetEmail.toLowerCase());
+    if (!canPick && !canReceive) return;
+    const cleanTarget = targetEmail.trim().toLowerCase();
+    if (!cleanTarget) return;
+    const picker = assignableStaff.find((s) => s.email === cleanTarget);
     if (!picker) return;
     setBusyId(order.id);
     try {
@@ -441,7 +562,7 @@ export function OrderPipelineView({
           : `Assigned ${picker.name} to pick ${order.outletName} (${order.orderNo}).`,
       );
     } catch (err) {
-      onToast(err instanceof Error ? err.message : 'Unable to assign picker.');
+      onToast(formatPipelineError(err, isMs, 'Unable to assign picker.'));
     } finally {
       setBusyId(null);
     }
@@ -840,16 +961,40 @@ export function OrderPipelineView({
 
                     {canPick && status === 'picking' && (
                       <>
-                        <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1 min-h-[42px]">
-                          <UserCheck className="w-3.5 h-3.5 text-indigo-700 shrink-0" />
+                        <div className="flex flex-wrap items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-lg p-1.5">
+                          <span className="inline-flex items-center gap-1 px-1.5 text-[11px] font-semibold text-indigo-700">
+                            <UserCheck className="w-3.5 h-3.5 shrink-0" />
+                            <span className="hidden sm:inline">
+                              {isMs ? 'Pengambil:' : 'Picker:'}
+                            </span>
+                          </span>
+                          {warehousePickers.slice(0, 4).map((w) => {
+                            const selected =
+                              (order.pickerEmail || '').toLowerCase() === w.email;
+                            return (
+                              <button
+                                key={w.email}
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleAssignPicker(order, w.email)}
+                                className={`px-2.5 py-1.5 min-h-[34px] text-xs font-semibold rounded-md border transition-colors whitespace-nowrap ${
+                                  selected
+                                    ? 'bg-indigo-700 text-white border-indigo-700'
+                                    : 'bg-white text-slate-700 border-slate-200 hover:bg-indigo-50 hover:border-indigo-300'
+                                }`}
+                              >
+                                {selected ? `✓ ${w.name}` : w.name}
+                              </button>
+                            );
+                          })}
                           <select
                             aria-label={`Assign picker for ${order.orderNo}`}
                             value={order.pickerEmail || order.assignedEmail || ''}
                             onChange={(e) => handleAssignPicker(order, e.target.value)}
-                            className="text-xs font-semibold text-slate-800 bg-transparent focus:outline-none"
+                            className="px-2 py-1.5 min-h-[34px] text-xs font-semibold text-slate-800 bg-white border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-600"
                           >
                             <option value="">
-                              {isMs ? 'Tugaskan Pengambil...' : 'Assign Picker...'}
+                              {isMs ? 'Pilih staf...' : 'More staff...'}
                             </option>
                             {assignableStaff.map((s) => (
                               <option key={s.email} value={s.email}>
@@ -1116,17 +1261,26 @@ export function OrderPipelineView({
             </div>
 
             <div className="p-4 sm:p-5 overflow-y-auto space-y-4 flex-1">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    {isMs ? 'Tugaskan Pekerja Gudang (Pilihan)' : 'Assign Warehouse Picker (Optional)'}
+              {/* Easy 1-Tap Warehouse Worker Assignment */}
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2.5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <label className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
+                    <UserCheck className="w-4 h-4 text-blue-700 shrink-0" />
+                    <span>
+                      {isMs
+                        ? 'Tugaskan Pekerja Gudang (Ketik 1 Kali)'
+                        : 'Assign Warehouse Worker (1-Tap)'}
+                    </span>
                   </label>
                   <select
+                    aria-label={isMs ? 'Pilih pekerja gudang' : 'Select warehouse worker'}
                     value={finalPickerEmail}
                     onChange={(e) => setFinalPickerEmail(e.target.value)}
-                    className="w-full px-3 py-2 min-h-[42px] text-xs border border-slate-200 rounded-lg bg-white"
+                    className="px-2.5 py-1.5 min-h-[36px] text-xs border border-slate-200 rounded-lg bg-white text-slate-700"
                   >
-                    <option value="">{isMs ? 'Tugaskan kemudian di gudang' : 'Assign later in Warehouse'}</option>
+                    <option value="">
+                      {isMs ? 'Tugaskan kemudian di gudang' : 'Assign later in Warehouse'}
+                    </option>
                     {assignableStaff.map((s) => (
                       <option key={s.email} value={s.email}>
                         {s.name} ({s.designation})
@@ -1135,9 +1289,43 @@ export function OrderPipelineView({
                   </select>
                 </div>
 
+                {warehousePickers.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setFinalPickerEmail('')}
+                      className={`px-3 py-1.5 min-h-[38px] text-xs font-semibold rounded-lg border transition-colors ${
+                        !finalPickerEmail
+                          ? 'bg-slate-800 text-white border-slate-800'
+                          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {isMs ? 'Belum Ditugaskan' : 'Assign Later'}
+                    </button>
+                    {warehousePickers.map((w) => {
+                      const isSelected = finalPickerEmail.toLowerCase() === w.email;
+                      return (
+                        <button
+                          key={w.email}
+                          type="button"
+                          onClick={() => setFinalPickerEmail(w.email)}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[38px] text-xs font-semibold rounded-lg border transition-colors ${
+                            isSelected
+                              ? 'bg-blue-700 text-white border-blue-700'
+                              : 'bg-white text-slate-800 border-slate-200 hover:bg-blue-50 hover:border-blue-300'
+                          }`}
+                        >
+                          {isSelected && <Check className="w-3.5 h-3.5 shrink-0" />}
+                          <span>{w.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    {isMs ? 'Nota Akhir' : 'Final Note'}
+                    {isMs ? 'Nota Akhir (Pilihan)' : 'Final Note (Optional)'}
                   </label>
                   <input
                     type="text"
@@ -1145,10 +1333,38 @@ export function OrderPipelineView({
                     value={finalNote}
                     onChange={(e) => setFinalNote(e.target.value)}
                     placeholder={isMs ? 'Arahan tambahan...' : 'Optional instructions...'}
-                    className="w-full px-3 py-2 min-h-[42px] text-xs border border-slate-200 rounded-lg"
+                    className="w-full px-3 py-2 min-h-[40px] text-xs border border-slate-200 rounded-lg bg-white"
                   />
                 </div>
               </div>
+
+              {/* Shortage Warning & 1-Tap Auto-Match */}
+              {finalStockShortages.length > 0 && (
+                <div className="bg-amber-50 border border-amber-300 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div className="flex items-start gap-2 text-xs text-amber-900">
+                    <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                    <div>
+                      <p className="font-bold">
+                        {isMs
+                          ? `${finalStockShortages.length} item melebihi stok gudang tersedia.`
+                          : `${finalStockShortages.length} item(s) exceed available warehouse stock.`}
+                      </p>
+                      <p className="text-[11px] text-amber-800">
+                        {isMs
+                          ? 'Laraskan kuantiti atau buang item tiada stok sebelum menghantar.'
+                          : 'Adjust quantities or remove out-of-stock items before submitting.'}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleMatchAllAvailableStock}
+                    className="px-3 py-2 min-h-[38px] text-xs font-semibold text-white bg-amber-700 hover:bg-amber-800 rounded-lg whitespace-nowrap shrink-0"
+                  >
+                    {isMs ? 'Laraskan ke Stok Tersedia' : 'Match Available Stock'}
+                  </button>
+                </div>
+              )}
 
               <div>
                 <input
@@ -1164,26 +1380,63 @@ export function OrderPipelineView({
                 {productsAvailableForFinalList.map((p) => {
                   const valStr = finalQtyMap[p.id] ?? '';
                   const numVal = Number(valStr) || 0;
-                  const maxStock = Number(p.currentStock) || 0;
+                  const maxStock = Math.max(0, Number(p.currentStock) || 0);
+                  const isShort = numVal > maxStock + 0.0001;
                   return (
                     <div
                       key={p.id}
                       className={`px-3 py-2.5 flex items-center justify-between gap-2 ${
-                        numVal > 0 ? 'bg-blue-50/40' : ''
+                        isShort
+                          ? 'bg-red-50/70'
+                          : numVal > 0
+                            ? 'bg-blue-50/40'
+                            : ''
                       }`}
                     >
                       <div className="min-w-0">
                         <p className="text-xs font-semibold text-slate-900 truncate">{p.name}</p>
-                        <p className="text-[11px] font-mono text-slate-500">
-                          {p.sku} · {p.categoryName} · {isMs ? 'Stok:' : 'Stock:'} {maxStock}{' '}
-                          {p.unit}
+                        <p
+                          className={`text-[11px] font-mono ${
+                            isShort ? 'text-red-700 font-semibold' : 'text-slate-500'
+                          }`}
+                        >
+                          {p.sku} · {p.categoryName} · {isMs ? 'Stok:' : 'Stock:'}{' '}
+                          {maxStock} {p.unit}
+                          {isShort &&
+                            (maxStock <= 0
+                              ? isMs
+                                ? ' · TIADA STOK'
+                                : ' · NO STOCK'
+                              : isMs
+                                ? ` · Diminta ${numVal}`
+                                : ` · Req ${numVal}`)}
                         </p>
                       </div>
 
                       <div className="flex items-center gap-1.5 shrink-0">
+                        {isShort && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setFinalError(null);
+                              setFinalQtyMap((prev) => ({
+                                ...prev,
+                                [p.id]: maxStock > 0 ? String(maxStock) : '',
+                              }));
+                            }}
+                            className="px-2 py-1.5 min-h-[36px] text-[11px] font-semibold text-red-800 bg-white border border-red-300 hover:bg-red-100 rounded-md whitespace-nowrap"
+                          >
+                            {maxStock > 0
+                              ? `Set ${maxStock}`
+                              : isMs
+                                ? 'Buang'
+                                : 'Remove'}
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => {
+                            setFinalError(null);
                             const next = Math.max(0, numVal - 1);
                             setFinalQtyMap((prev) => ({
                               ...prev,
@@ -1202,15 +1455,21 @@ export function OrderPipelineView({
                           step="any"
                           value={valStr}
                           placeholder="0"
-                          onChange={(e) =>
-                            setFinalQtyMap((prev) => ({ ...prev, [p.id]: e.target.value }))
-                          }
-                          className="w-16 h-9 px-1.5 text-center text-xs font-mono tabular-nums border border-slate-200 rounded-md"
+                          onChange={(e) => {
+                            setFinalError(null);
+                            setFinalQtyMap((prev) => ({ ...prev, [p.id]: e.target.value }));
+                          }}
+                          className={`w-16 h-9 px-1.5 text-center text-xs font-mono tabular-nums border rounded-md bg-white ${
+                            isShort
+                              ? 'border-red-400 text-red-700 font-bold'
+                              : 'border-slate-200 text-slate-900'
+                          }`}
                         />
                         <button
                           type="button"
                           disabled={numVal >= maxStock}
                           onClick={() => {
+                            setFinalError(null);
                             const next = Math.min(maxStock, numVal + 1);
                             setFinalQtyMap((prev) => ({ ...prev, [p.id]: String(next) }));
                           }}

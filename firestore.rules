@@ -102,8 +102,15 @@ service cloud.firestore {
         : '';
     }
 
+    function canReceiveOrPickOrders() {
+      return isAdmin() || (
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('assignedModules', []).hasAny(['order-receive', 'warehouse-pick', 'lalamove-dispatch'])
+      );
+    }
+
     function isAllowedOrderOutlet(outletId) {
-      return isAdmin() || userAssignedOutletId() == '' || userAssignedOutletId() == outletId;
+      return isAdmin() || canReceiveOrPickOrders() || userAssignedOutletId() == '' || userAssignedOutletId() == outletId;
     }
 
     // --- Entity Validation Blueprints ---
@@ -242,8 +249,8 @@ service cloud.firestore {
         data.quantity is number && data.quantity > 0 &&
         data.previousStock is number && data.previousStock >= 0 &&
         data.newStock is number && data.newStock >= 0 &&
-        ((data.type == 'IN' && data.newStock == data.previousStock + data.quantity && data.outletId == '' && data.outletName == '') ||
-         (data.type == 'OUT' && data.newStock == data.previousStock - data.quantity && isValidId(data.outletId) && data.outletName is string && data.outletName.size() >= 1 && data.outletName.size() <= 80)) &&
+        ((data.type == 'IN' && (data.newStock - (data.previousStock + data.quantity)) >= -0.001 && (data.newStock - (data.previousStock + data.quantity)) <= 0.001 && data.outletId == '' && data.outletName == '') ||
+         (data.type == 'OUT' && (data.newStock - (data.previousStock - data.quantity)) >= -0.001 && (data.newStock - (data.previousStock - data.quantity)) <= 0.001 && isValidId(data.outletId) && data.outletName is string && data.outletName.size() >= 1 && data.outletName.size() <= 80)) &&
         data.outletId is string && data.outletId.size() <= 64 &&
         data.outletName is string && data.outletName.size() <= 80 &&
         data.referenceNo is string && data.referenceNo.size() <= 40 &&
@@ -470,7 +477,7 @@ service cloud.firestore {
         incoming().performedByEmail == userEmail() &&
         incoming().createdAt == request.time &&
         isAuthorizedTeam() &&
-        (incoming().type == 'OUT' || canUserEditStock() || incoming().referenceNo.matches('^DO-.*')) &&
+        (incoming().type == 'OUT' || canUserEditStock() || canReceiveOrPickOrders() || incoming().referenceNo.matches('^DO-.*')) &&
         exists(/databases/$(database)/documents/products/$(incoming().productId)) &&
         (incoming().type == 'IN' || (incoming().type == 'OUT' && isValidId(incoming().outletId) && exists(/databases/$(database)/documents/outlets/$(incoming().outletId))));
       allow update: if isAdmin() &&
@@ -592,7 +599,7 @@ service cloud.firestore {
             (incoming().allowedEmails == existing().allowedEmails && incoming().diff(existing()).affectedKeys().hasOnly(['quantity', 'isAddOn', 'picked', 'pickedByName', 'updatedByUid', 'updatedByName', 'updatedAt']))
           ))
         );
-      allow delete: if isSignedIn() && isValidId(lineId) && isAuthorizedTeam() && (isAdmin() || existing().allowedEmails.hasAny([userEmail()]));
+      allow delete: if isSignedIn() && isValidId(lineId) && isAuthorizedTeam() && (isAdmin() || canReceiveOrPickOrders() || existing().allowedEmails.hasAny([userEmail()]));
     }
 
     match /userPresence/{userId} {
