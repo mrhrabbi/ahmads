@@ -31,6 +31,8 @@ interface ArchiveViewProps {
   deliveryOrders: DeliveryOrder[];
   deliveryOrderItems: DeliveryOrderItem[];
   transactions: StockTransaction[];
+  assignedOutletId?: string;
+  isSuperAdmin?: boolean;
   onBack: () => void;
 }
 
@@ -40,15 +42,22 @@ export function ArchiveView({
   deliveryOrders,
   deliveryOrderItems,
   transactions,
+  assignedOutletId,
+  isSuperAdmin = false,
   onBack,
 }: ArchiveViewProps) {
   const isMs = lang === 'ms';
   const todayKey = getTodayDateKey();
+  const cleanAssignedOutletId = (assignedOutletId || '').trim();
+  const isOutletLocked = !isSuperAdmin && Boolean(cleanAssignedOutletId);
 
   const [selectedDate, setSelectedDate] = useState<string>('');
   const [fromDate, setFromDate] = useState<string>('');
   const [toDate, setToDate] = useState<string>('');
-  const [outletFilter, setOutletFilter] = useState<string>('all');
+  const [outletFilter, setOutletFilter] = useState<string>(
+    isOutletLocked ? cleanAssignedOutletId : 'all',
+  );
+  const effectiveOutletFilter = isOutletLocked ? cleanAssignedOutletId : outletFilter;
   const [search, setSearch] = useState<string>('');
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [printReportData, setPrintReportData] = useState<{
@@ -93,7 +102,7 @@ export function ArchiveView({
     for (const order of deliveryOrders) {
       coveredRefs.add(order.orderNo);
       if (!matchesDateFilters(order.dateKey)) continue;
-      if (outletFilter !== 'all' && order.outletId !== outletFilter) continue;
+      if (effectiveOutletFilter !== 'all' && order.outletId !== effectiveOutletFilter) continue;
 
       const items = orderItemsByOrderId.get(order.id) || [];
       for (const item of items) {
@@ -119,7 +128,7 @@ export function ArchiveView({
       if (tx.type !== 'OUT') continue;
       if (tx.referenceNo && coveredRefs.has(tx.referenceNo)) continue;
       if (!matchesDateFilters(tx.dateKey)) continue;
-      if (outletFilter !== 'all' && tx.outletId !== outletFilter) continue;
+      if (effectiveOutletFilter !== 'all' && tx.outletId !== effectiveOutletFilter) continue;
       if (q) {
         const hay = `${tx.referenceNo} ${tx.outletName} ${tx.sku} ${tx.productName} ${tx.categoryName} ${tx.performedByName}`.toLowerCase();
         if (!hay.includes(q)) continue;
@@ -143,13 +152,13 @@ export function ArchiveView({
       if (outCmp !== 0) return outCmp;
       return a.sku.localeCompare(b.sku);
     });
-  }, [deliveryOrders, orderItemsByOrderId, transactions, selectedDate, fromDate, toDate, outletFilter, search]);
+  }, [deliveryOrders, orderItemsByOrderId, transactions, selectedDate, fromDate, toDate, effectiveOutletFilter, search]);
 
   const filteredOrders = useMemo(() => {
     const q = search.trim().toLowerCase();
     return deliveryOrders.filter((order) => {
       if (!matchesDateFilters(order.dateKey)) return false;
-      if (outletFilter !== 'all' && order.outletId !== outletFilter) return false;
+      if (effectiveOutletFilter !== 'all' && order.outletId !== effectiveOutletFilter) return false;
       if (!q) return true;
       const items = orderItemsByOrderId.get(order.id) || [];
       return (
@@ -161,7 +170,7 @@ export function ArchiveView({
         )
       );
     });
-  }, [deliveryOrders, orderItemsByOrderId, selectedDate, fromDate, toDate, outletFilter, search]);
+  }, [deliveryOrders, orderItemsByOrderId, selectedDate, fromDate, toDate, effectiveOutletFilter, search]);
 
   const groupedByDate = useMemo(() => {
     const map = new Map<string, ArchiveReportRow[]>();
@@ -182,9 +191,9 @@ export function ArchiveView({
     if (archiveRows.length === 0) return;
     setBusyKey(`all_${kind}`);
     const outletLabel =
-      outletFilter === 'all'
+      effectiveOutletFilter === 'all'
         ? 'All-Outlets'
-        : outlets.find((o) => o.id === outletFilter)?.name || 'Outlet';
+        : outlets.find((o) => o.id === effectiveOutletFilter)?.name || 'Outlet';
     const dateLabel = selectedDate
       ? selectedDate
       : fromDate || toDate
@@ -359,12 +368,13 @@ export function ArchiveView({
           <div>
             <label className="block text-[11px] font-medium text-slate-500 mb-1">Outlet</label>
             <select
-              value={outletFilter}
+              value={effectiveOutletFilter}
+              disabled={isOutletLocked}
               onChange={(e) => setOutletFilter(e.target.value)}
-              className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
+              className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white disabled:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-blue-600"
             >
-              <option value="all">{isMs ? 'Semua Outlet' : 'All Outlets'}</option>
-              {outlets.map((o) => (
+              {!isOutletLocked && <option value="all">{isMs ? 'Semua Outlet' : 'All Outlets'}</option>}
+              {(isOutletLocked ? outlets.filter((o) => o.id === cleanAssignedOutletId) : outlets).map((o) => (
                 <option key={o.id} value={o.id}>
                   {o.name}
                 </option>

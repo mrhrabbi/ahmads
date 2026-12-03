@@ -313,9 +313,10 @@ async function renderOrderA4Canvases(
     }
 
     // Outer table border
+    const tableTopY = pIdx === 0 ? MARGIN + 329 : MARGIN + 60;
     ctx.strokeStyle = '#CBD5E1';
     ctx.lineWidth = 1.5;
-    ctx.strokeRect(MARGIN, pIdx === 0 ? MARGIN + 301 : MARGIN + 60, CONTENT_W, y - (pIdx === 0 ? MARGIN + 301 : MARGIN + 60));
+    ctx.strokeRect(MARGIN, tableTopY, CONTENT_W, Math.max(0, y - tableTopY));
 
     // Footer on last page (or page marker on intermediate pages)
     const footerY = PAGE_H - MARGIN - 140;

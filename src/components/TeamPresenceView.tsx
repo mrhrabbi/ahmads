@@ -23,7 +23,13 @@ import {
   type UserPresence,
 } from '../types';
 import { sanitizePhotoUrl } from '../utils/avatar';
-import { downloadOrderAsImage, downloadOrderAsPdf } from '../utils/orderExport';
+import {
+  downloadArchiveReportAsImage,
+  downloadArchiveReportAsPdf,
+  downloadOrderAsImage,
+  downloadOrderAsPdf,
+  type ArchiveReportRow,
+} from '../utils/orderExport';
 import { UserAvatar } from './UserAvatar';
 
 interface TeamMemberDirectoryEntry {
@@ -35,6 +41,8 @@ interface TeamMemberDirectoryEntry {
   photoURL: string;
   designation: string;
   role: TeamRole;
+  assignedOutletId: string;
+  assignedOutletName: string;
   online: boolean;
   activeOutletId: string;
   activeOutletName: string;
@@ -112,6 +120,8 @@ export function TeamPresenceView({
         designation:
           pres?.designation || m.designation || (m.slotId === 'slot_1' ? 'Super Admin' : 'Staff'),
         role: m.role,
+        assignedOutletId: (m.assignedOutletId || '').trim(),
+        assignedOutletName: (m.assignedOutletName || '').trim(),
         online: isOnline,
         activeOutletId: isOnline ? pres?.activeOutletId || '' : '',
         activeOutletName: isOnline ? pres?.activeOutletName || '' : '',
@@ -133,6 +143,8 @@ export function TeamPresenceView({
         photoURL: sanitizePhotoUrl(p.photoURL || ''),
         designation: p.designation || (em === ADMIN_EMAIL ? 'Super Admin' : 'Staff'),
         role: em === ADMIN_EMAIL ? 'admin' : p.role,
+        assignedOutletId: '',
+        assignedOutletName: '',
         online: isOnline,
         activeOutletId: isOnline ? p.activeOutletId || '' : '',
         activeOutletName: isOnline ? p.activeOutletName || '' : '',
@@ -153,6 +165,8 @@ export function TeamPresenceView({
         photoURL: sanitizePhotoUrl(pres?.photoURL || currentUser.photoURL || ''),
         designation: pres?.designation || (myEmail === ADMIN_EMAIL ? 'Super Admin' : 'Staff'),
         role: myEmail === ADMIN_EMAIL ? 'admin' : 'operator',
+        assignedOutletId: '',
+        assignedOutletName: '',
         online: true,
         activeOutletId: pres?.activeOutletId || '',
         activeOutletName: pres?.activeOutletName || '',
@@ -189,6 +203,7 @@ export function TeamPresenceView({
     if (!selectedUser) return [];
     const targetEmail = selectedUser.email.toLowerCase();
     const targetUid = selectedUser.uid;
+    const targetAssignedOutletId = (selectedUser.assignedOutletId || '').trim();
 
     const matchesUser = (email?: string, uid?: string) => {
       const em = (email || '').trim().toLowerCase();
@@ -244,9 +259,12 @@ export function TeamPresenceView({
       ) {
         roles.push(isMs ? 'Dikemas Kini' : 'Updated');
       }
+      if (targetAssignedOutletId && order.outletId === targetAssignedOutletId && roles.length === 0) {
+        roles.push(isMs ? 'Outlet Tugasan' : 'Assigned Outlet');
+      }
       if (roles.length === 0) continue;
 
-      coveredOrderNos.add(order.orderNo);
+      if (order.orderNo) coveredOrderNos.add(order.orderNo);
       const bucket = ensureBucket(order.dateKey, order.outletId, order.outletName);
       const items = orderItemsByOrderId.get(order.id) || [];
       bucket.orders.push({ order, roles, items });
@@ -256,7 +274,8 @@ export function TeamPresenceView({
     for (const tx of transactions) {
       if (tx.type !== 'OUT' || !tx.outletName) continue;
       if (tx.referenceNo && coveredOrderNos.has(tx.referenceNo)) continue;
-      if (!matchesUser(tx.performedByEmail, tx.performedByUid)) continue;
+      const matchesOutlet = Boolean(targetAssignedOutletId && tx.outletId === targetAssignedOutletId);
+      if (!matchesUser(tx.performedByEmail, tx.performedByUid) && !matchesOutlet) continue;
 
       const bucket = ensureBucket(tx.dateKey, tx.outletId, tx.outletName);
       bucket.legacyTxs.push(tx);
@@ -265,12 +284,47 @@ export function TeamPresenceView({
 
     return Array.from(dateMap.entries())
       .sort((a, b) => b[0].localeCompare(a[0]))
-      .map(([dateKey, outletsInDate]) => ({
-        dateKey,
-        outlets: Array.from(outletsInDate.values()).sort((a, b) =>
+      .map(([dateKey, outletsInDate]) => {
+        const outletBuckets = Array.from(outletsInDate.values()).sort((a, b) =>
           a.outletName.localeCompare(b.outletName),
-        ),
-      }));
+        );
+        const dayReportRows: ArchiveReportRow[] = [];
+        for (const b of outletBuckets) {
+          for (const { order, items } of b.orders) {
+            for (const it of items) {
+              dayReportRows.push({
+                dateKey: order.dateKey,
+                outletName: order.outletName,
+                sku: it.sku,
+                productName: it.productName,
+                categoryName: it.categoryName,
+                unit: it.unit,
+                quantity: it.quantity,
+                userName: order.createdByName || order.assignedName || selectedUser.name,
+                refNo: order.orderNo,
+              });
+            }
+          }
+          for (const tx of b.legacyTxs) {
+            dayReportRows.push({
+              dateKey: tx.dateKey,
+              outletName: tx.outletName || b.outletName,
+              sku: tx.sku,
+              productName: `${tx.productName} [Old Stock]`,
+              categoryName: tx.categoryName,
+              unit: tx.unit,
+              quantity: tx.quantity,
+              userName: tx.performedByName || selectedUser.name,
+              refNo: tx.referenceNo || 'OLD-STOCK',
+            });
+          }
+        }
+        return {
+          dateKey,
+          outlets: outletBuckets,
+          dayReportRows,
+        };
+      });
   }, [selectedUser, deliveryOrders, orderItemsByOrderId, transactions, isMs]);
 
   const myEmail = (currentUser.email || '').trim().toLowerCase();
@@ -412,14 +466,63 @@ export function TeamPresenceView({
                   key={day.dateKey}
                   className="bg-white border border-slate-200 rounded-xl overflow-hidden"
                 >
-                  <div className="px-4 sm:px-6 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                  <div className="px-4 sm:px-6 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <CalendarDays className="w-4 h-4 text-slate-600" />
                       <h3 className="text-sm font-bold font-mono text-slate-900">{day.dateKey}</h3>
+                      <span className="text-xs font-medium text-slate-500">
+                        · {day.outlets.length} outlet
+                      </span>
                     </div>
-                    <span className="text-xs font-medium text-slate-600">
-                      {day.outlets.length} outlet
-                    </span>
+
+                    {day.dayReportRows.length > 0 && (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={busyExportId !== null}
+                          onClick={async () => {
+                            setBusyExportId(`day_${day.dateKey}_img`);
+                            try {
+                              await downloadArchiveReportAsImage({
+                                title: isMs ? 'REKOD HARIAN PENGGUNA' : 'USER DAILY ORDER REPORT',
+                                subtitle: `${selectedUser.name} · ${day.dateKey}`,
+                                rows: day.dayReportRows,
+                                fileNameBase: `Ahmads-${selectedUser.loginId}-${day.dateKey}`,
+                                lang,
+                              });
+                            } finally {
+                              setBusyExportId(null);
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 rounded-md"
+                        >
+                          <ImageDown className="w-3 h-3" />
+                          <span>A4 PNG</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyExportId !== null}
+                          onClick={async () => {
+                            setBusyExportId(`day_${day.dateKey}_pdf`);
+                            try {
+                              await downloadArchiveReportAsPdf({
+                                title: isMs ? 'REKOD HARIAN PENGGUNA' : 'USER DAILY ORDER REPORT',
+                                subtitle: `${selectedUser.name} · ${day.dateKey}`,
+                                rows: day.dayReportRows,
+                                fileNameBase: `Ahmads-${selectedUser.loginId}-${day.dateKey}`,
+                                lang,
+                              });
+                            } finally {
+                              setBusyExportId(null);
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md"
+                        >
+                          <FileDown className="w-3 h-3" />
+                          <span>A4 PDF</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   <div className="divide-y divide-slate-200">
@@ -511,7 +614,10 @@ export function TeamPresenceView({
                         ))}
 
                         {bucket.legacyTxs.length > 0 && (
-                          <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-1.5">
+                          <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-2">
+                            <p className="text-[11px] font-bold uppercase tracking-wide text-slate-600">
+                              {isMs ? 'Stok Lama' : 'Old Stock'} ({bucket.legacyTxs.length})
+                            </p>
                             {bucket.legacyTxs.map((tx) => (
                               <div
                                 key={tx.id}
