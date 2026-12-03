@@ -40,7 +40,7 @@ export function LiveChatModal({
   initialRecipientEmail = 'all',
   onClose,
 }: LiveChatModalProps) {
-  const isBn = lang === 'bn';
+  const isMs = lang === 'ms';
   const myEmail = (currentUser.email || '').trim().toLowerCase();
 
   const [selectedRecipient, setSelectedRecipient] = useState<string>(
@@ -169,24 +169,24 @@ export function LiveChatModal({
             <div className="min-w-0">
               <h2 className="text-sm sm:text-base font-semibold text-slate-900 truncate">
                 {selectedRecipient === 'all'
-                  ? isBn
-                    ? 'টিম লাইভ মেসেজ (সবাই)'
+                  ? isMs
+                    ? 'Mesej Langsung Pasukan (Semua)'
                     : 'Team Live Chat (All Users)'
                   : activeContact?.name || formatDisplayLoginId(selectedRecipient)}
               </h2>
               <p className="text-[11px] text-slate-500 truncate">
                 {selectedRecipient === 'all'
-                  ? isBn
-                    ? 'সকল ইউজারের জন্য ওপেন চ্যাট চ্যানেল'
+                  ? isMs
+                    ? 'Saluran mesej bersama untuk pasukan gudang'
                     : 'Shared warehouse team channel'
                   : activeContact?.online
                     ? activeContact.activeOutletName
-                      ? `${isBn ? 'অনলাইন · কাজ করছে:' : 'Online · Working on:'} ${activeContact.activeOutletName}`
-                      : isBn
-                        ? 'এখন অনলাইন'
+                      ? `${isMs ? 'Dalam talian · Sedang mengurus:' : 'Online · Working on:'} ${activeContact.activeOutletName}`
+                      : isMs
+                        ? 'Dalam talian sekarang'
                         : 'Online now'
-                    : isBn
-                      ? 'অফলাইন'
+                    : isMs
+                      ? 'Luar talian'
                       : 'Offline'}
               </p>
             </div>
@@ -215,7 +215,7 @@ export function LiveChatModal({
               }`}
             >
               <Users className="w-4 h-4 shrink-0" />
-              <span>{isBn ? 'সব টিম (গ্রুপ)' : 'All Team Chat'}</span>
+              <span>{isMs ? 'Semua Pasukan' : 'All Team Chat'}</span>
             </button>
 
             {contacts.map((c) => (
@@ -244,9 +244,9 @@ export function LiveChatModal({
                     }`}
                   >
                     {c.online
-                      ? c.activeOutletName || (isBn ? 'অনলাইন' : 'Online')
-                      : isBn
-                        ? 'অফলাইন'
+                      ? c.activeOutletName || (isMs ? 'Dalam Talian' : 'Online')
+                      : isMs
+                        ? 'Luar Talian'
                         : 'Offline'}
                   </p>
                 </div>
@@ -259,8 +259,8 @@ export function LiveChatModal({
             <div ref={scrollRef} className="flex-1 overflow-y-auto p-4 space-y-3 bg-white">
               {threadMessages.length === 0 ? (
                 <div className="h-full flex items-center justify-center text-center text-xs text-slate-400 px-4">
-                  {isBn
-                    ? 'এখনো কোনো মেসেজ নেই। নিচ থেকে লাইভ মেসেজ পাঠান।'
+                  {isMs
+                    ? 'Tiada mesej lagi. Mulakan perbualan secara langsung di bawah.'
                     : 'No messages yet. Start a live conversation below.'}
                 </div>
               ) : (
@@ -332,11 +332,11 @@ export function LiveChatModal({
                 onChange={(e) => setText(e.target.value)}
                 placeholder={
                   selectedRecipient === 'all'
-                    ? isBn
-                      ? 'সব টিমের জন্য মেসেজ লিখুন...'
+                    ? isMs
+                      ? 'Tulis mesej kepada pasukan...'
                       : 'Write a message to team...'
-                    : isBn
-                      ? `${activeContact?.name || 'ইউজার'}-কে মেসেজ লিখুন...`
+                    : isMs
+                      ? `Mesej ${activeContact?.name || 'pengguna'}...`
                       : `Message ${activeContact?.name || 'user'}...`
                 }
                 className="flex-1 px-3.5 py-2.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
@@ -347,7 +347,7 @@ export function LiveChatModal({
                 className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[42px] text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-45 rounded-lg shrink-0"
               >
                 <Send className="w-4 h-4" />
-                <span className="hidden sm:inline">{isBn ? 'পাঠান' : 'Send'}</span>
+                <span className="hidden sm:inline">{isMs ? 'Hantar' : 'Send'}</span>
               </button>
             </form>
           </div>

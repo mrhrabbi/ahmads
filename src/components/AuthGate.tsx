@@ -31,7 +31,7 @@ export function AuthGate({ lang, onToggleLang, unauthorizedUser }: AuthGateProps
   const [copiedDomain, setCopiedDomain] = useState(false);
   const [logoSrc, setLogoSrc] = useState('https://ahmads.com.my/ahmads-logo-v2.png');
 
-  const isBn = lang === 'bn';
+  const isMs = lang === 'ms';
   const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
 
   const handleCopyDomain = async () => {
@@ -55,7 +55,7 @@ export function AuthGate({ lang, onToggleLang, unauthorizedUser }: AuthGateProps
     setIsUnauthorizedDomain(false);
 
     if (!cleanInput) {
-      setErrorMsg(isBn ? 'সঠিক User ID লিখুন।' : 'Please enter your User ID.');
+      setErrorMsg(isMs ? 'Sila masukkan ID Pengguna anda.' : 'Please enter your User ID.');
       return;
     }
 
@@ -73,14 +73,14 @@ export function AuthGate({ lang, onToggleLang, unauthorizedUser }: AuthGateProps
         if (code === 'auth/unauthorized-domain' || msg.includes('auth/unauthorized-domain')) {
           setIsUnauthorizedDomain(true);
           setErrorMsg(
-            isBn
-              ? `এই ডোমেইনটি (${currentHost}) Firebase Authentication-এ অনুমোদিত নয়।`
+            isMs
+              ? `Domain ini (${currentHost}) belum disahkan dalam Firebase Authentication.`
               : `This domain (${currentHost}) is not yet listed under Authorized Domains in Firebase Authentication.`,
           );
         } else if (code === 'auth/popup-blocked') {
           setErrorMsg(
-            isBn
-              ? 'ব্রাউজার সাইন-ইন পপআপ ব্লক করেছে। পপআপ Allow করে আবার চেষ্টা করুন।'
+            isMs
+              ? 'Pop-up log masuk disekat oleh pelayar anda. Sila benarkan pop-up dan cuba lagi.'
               : 'Sign-in popup was blocked by your browser. Please allow popups and try again.',
           );
         } else if (code !== 'auth/popup-closed-by-user') {
@@ -94,11 +94,11 @@ export function AuthGate({ lang, onToggleLang, unauthorizedUser }: AuthGateProps
 
     const authEmail = resolveLoginEmail(cleanInput);
     if (!authEmail) {
-      setErrorMsg(isBn ? 'সঠিক User ID লিখুন।' : 'Please enter your assigned User ID.');
+      setErrorMsg(isMs ? 'Sila masukkan ID Pengguna yang sah.' : 'Please enter your assigned User ID.');
       return;
     }
     if (!passwordInput) {
-      setErrorMsg(isBn ? 'পাসওয়ার্ড লিখুন।' : 'Please enter your password.');
+      setErrorMsg(isMs ? 'Sila masukkan kata laluan anda.' : 'Please enter your password.');
       return;
     }
 
@@ -113,14 +113,14 @@ export function AuthGate({ lang, onToggleLang, unauthorizedUser }: AuthGateProps
         code === 'auth/user-not-found'
       ) {
         setErrorMsg(
-          isBn
-            ? 'User ID অথবা পাসওয়ার্ড সঠিক নয়।'
+          isMs
+            ? 'ID Pengguna atau kata laluan tidak sah. Sila semak dengan admin.'
             : 'Invalid User ID or password. Please check with admin.',
         );
       } else if (code === 'auth/operation-not-allowed') {
         setErrorMsg(
-          isBn
-            ? 'Firebase Console-এ Email/Password লগইন চালু নেই।'
+          isMs
+            ? 'Log masuk Emel/Kata Laluan belum diaktifkan dalam Konsol Firebase.'
             : 'Email/Password sign-in is not enabled in Firebase Authentication Console.',
         );
       } else {
@@ -145,17 +145,17 @@ export function AuthGate({ lang, onToggleLang, unauthorizedUser }: AuthGateProps
               onClick={onToggleLang}
               className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg whitespace-nowrap"
             >
-              {lang === 'en' ? 'বাংলা' : 'EN'}
+              {lang === 'en' ? 'BM' : 'EN'}
             </button>
           </div>
 
           <div className="space-y-2">
             <h1 className="text-xl font-semibold text-slate-900">
-              {isBn ? 'অ্যাক্সেস অনুমোদিত নয়' : 'Assigned User Access Required'}
+              {isMs ? 'Akses Pengguna Diperlukan' : 'Assigned User Access Required'}
             </h1>
             <p className="text-sm text-slate-600 leading-relaxed">
-              {isBn
-                ? `আপনার User ID (${shownId}) এখনো অ্যাডমিন দ্বারা অনুমোদিত হয়নি বা নিষ্ক্রিয় আছে।`
+              {isMs
+                ? `ID Pengguna anda (${shownId}) dinyahaktifkan atau belum diluluskan oleh Super Admin.`
                 : `Your User ID (${shownId}) is disabled or not assigned yet.`}
             </p>
           </div>
@@ -166,7 +166,7 @@ export function AuthGate({ lang, onToggleLang, unauthorizedUser }: AuthGateProps
             className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap"
           >
             <LogOut className="w-4 h-4" />
-            <span>{isBn ? 'লগইনে ফিরে যান' : 'Back to Login'}</span>
+            <span>{isMs ? 'Kembali ke Log Masuk' : 'Back to Login'}</span>
           </button>
         </div>
       </div>
@@ -193,12 +193,12 @@ export function AuthGate({ lang, onToggleLang, unauthorizedUser }: AuthGateProps
             onClick={onToggleLang}
             className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
           >
-            {lang === 'en' ? 'বাংলা' : 'EN'}
+            {lang === 'en' ? 'BM' : 'EN'}
           </button>
         </div>
 
         <h1 className="font-display text-xl font-bold text-slate-900 tracking-tight">
-          {isBn ? 'Ahmads Warehouse লগইন' : 'Ahmads Warehouse Login'}
+          {isMs ? 'Log Masuk Ahmads Warehouse' : 'Ahmads Warehouse Login'}
         </h1>
 
         <form onSubmit={handleLoginSubmit} className="space-y-3.5">
@@ -208,7 +208,7 @@ export function AuthGate({ lang, onToggleLang, unauthorizedUser }: AuthGateProps
               className="flex items-center gap-1.5 text-xs font-medium text-slate-700 mb-1"
             >
               <UserCheck className="w-3.5 h-3.5 text-blue-700" />
-              <span>{isBn ? 'ইউজার ID (User ID)' : 'User ID'}</span>
+              <span>{isMs ? 'ID Pengguna' : 'User ID'}</span>
             </label>
             <input
               id="staff-userid-input"
@@ -229,7 +229,7 @@ export function AuthGate({ lang, onToggleLang, unauthorizedUser }: AuthGateProps
                 className="flex items-center gap-1.5 text-xs font-medium text-slate-700 mb-1"
               >
                 <KeyRound className="w-3.5 h-3.5 text-blue-700" />
-                <span>{isBn ? 'পাসওয়ার্ড' : 'Password'}</span>
+                <span>{isMs ? 'Kata Laluan' : 'Password'}</span>
               </label>
               <div className="relative">
                 <input
@@ -260,8 +260,8 @@ export function AuthGate({ lang, onToggleLang, unauthorizedUser }: AuthGateProps
               {isUnauthorizedDomain && currentHost && (
                 <div className="pt-1 space-y-1.5 text-slate-700">
                   <p>
-                    {isBn
-                      ? 'Firebase Console → Authentication → Settings → Authorized domains-এ এই ডোমেইনটি যোগ করুন:'
+                    {isMs
+                      ? 'Tambah domain ini dalam Firebase Console → Authentication → Settings → Authorized domains:'
                       : 'Add this domain in Firebase Console → Authentication → Settings → Authorized domains:'}
                   </p>
                   <div className="flex items-center justify-between gap-2 bg-white border border-red-200 rounded-md px-2.5 py-1.5">
@@ -276,12 +276,12 @@ export function AuthGate({ lang, onToggleLang, unauthorizedUser }: AuthGateProps
                       {copiedDomain ? (
                         <>
                           <Check className="w-3 h-3" />
-                          <span>Copied</span>
+                          <span>{isMs ? 'Disalin' : 'Copied'}</span>
                         </>
                       ) : (
                         <>
                           <Copy className="w-3 h-3" />
-                          <span>Copy</span>
+                          <span>{isMs ? 'Salin' : 'Copy'}</span>
                         </>
                       )}
                     </button>
@@ -299,11 +299,11 @@ export function AuthGate({ lang, onToggleLang, unauthorizedUser }: AuthGateProps
             <Lock className="w-4 h-4" />
             <span>
               {loading
-                ? isBn
-                  ? 'লগইন হচ্ছে...'
+                ? isMs
+                  ? 'Sedang log masuk...'
                   : 'Signing in...'
-                : isBn
-                  ? 'লগইন'
+                : isMs
+                  ? 'Log Masuk'
                   : 'Login'}
             </span>
             <ArrowRight className="w-4 h-4" />

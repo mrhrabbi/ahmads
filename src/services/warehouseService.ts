@@ -16,10 +16,13 @@ import {
 import { db, handleFirestoreError, OperationType, provisionStaffCredential } from '../firebase';
 import {
   ADMIN_EMAIL,
+  ALL_APP_MODULES,
   BLUEPRINT_LIMITS,
   makeConversationKey,
   resolveLoginEmail,
+  STAFF_ASSIGNABLE_MODULES,
   STAFF_AUTH_DOMAIN,
+  type AppModuleId,
   type Category,
   type ChatMessage,
   type DeliveryOrder,
@@ -1779,7 +1782,7 @@ export async function submitOutletOrder(params: {
   }
   const entries = Array.from(mergedMap.entries());
   if (entries.length === 0) {
-    throw new Error('Select at least one in-stock item with quantity greater than 0.');
+    throw new Error('Select at least one item with quantity greater than 0.');
   }
 
   const orderId = makeSafeId('ord');
@@ -1811,15 +1814,6 @@ export async function submitOutletOrder(params: {
           throw new Error('One of the selected stock items no longer exists.');
         }
         const product = snap.data() as Product;
-        const avail = Number(product.currentStock) || 0;
-        if (avail <= 0) {
-          throw new Error(`${product.name} is currently out of stock.`);
-        }
-        if (qty > avail) {
-          throw new Error(
-            `Requested qty for ${product.name} (${qty}) exceeds warehouse stock (${avail} ${product.unit}).`,
-          );
-        }
         totalQty += qty;
         for (const em of product.allowedEmails || []) allAllowedSet.add(em);
         snapshots.push({ productId, qty, product });
@@ -1884,10 +1878,7 @@ export async function submitOutletOrder(params: {
 
     return { orderId, orderNo };
   } catch (error) {
-    if (
-      error instanceof Error &&
-      (error.message.includes('out of stock') || error.message.includes('exceeds warehouse stock'))
-    ) {
+    if (error instanceof Error && error.message.includes('no longer exists')) {
       throw error;
     }
     handleFirestoreError(error, OperationType.WRITE, `deliveryOrders/${orderId}`);
@@ -2567,6 +2558,7 @@ export async function saveTeamMemberSlot(params: {
   canEditStock?: boolean;
   assignedOutletId?: string;
   assignedOutletName?: string;
+  assignedModules?: AppModuleId[];
   active: boolean;
   existingMembers: TeamMember[];
 }): Promise<string[]> {
@@ -2591,6 +2583,16 @@ export async function saveTeamMemberSlot(params: {
   const cleanAssignedOutletName = (params.assignedOutletName || '')
     .trim()
     .slice(0, BLUEPRINT_LIMITS.outletNameMax);
+
+  const validStaffSet = new Set<string>(STAFF_ASSIGNABLE_MODULES);
+  const cleanAssignedModules: AppModuleId[] =
+    slotId === 'slot_1'
+      ? ALL_APP_MODULES
+      : Array.from(
+          new Set(
+            (params.assignedModules || []).filter((m): m is AppModuleId => validStaffSet.has(m)),
+          ),
+        ).slice(0, 12);
 
   const rawCodeInput = params.userCode?.trim() || (isStaffPasswordAccount ? cleanEmail.split('@')[0] : '');
   const rawCode = rawCodeInput
@@ -2664,6 +2666,7 @@ export async function saveTeamMemberSlot(params: {
         canEditStock: cleanCanEditStock,
         assignedOutletId: cleanAssignedOutletId,
         assignedOutletName: cleanAssignedOutletName,
+        assignedModules: cleanAssignedModules,
         active: slotId === 'slot_1' ? true : params.active,
         ...(targetUid ? { uid: targetUid } : {}),
         allowedEmails: nextAllowedEmails,
@@ -2680,6 +2683,7 @@ export async function saveTeamMemberSlot(params: {
         canEditStock: cleanCanEditStock,
         assignedOutletId: cleanAssignedOutletId,
         assignedOutletName: cleanAssignedOutletName,
+        assignedModules: cleanAssignedModules,
         active: slotId === 'slot_1' ? true : params.active,
         ...(targetUid ? { uid: targetUid } : {}),
         allowedEmails: nextAllowedEmails,
@@ -2688,7 +2692,7 @@ export async function saveTeamMemberSlot(params: {
       });
     }
 
-    // Sync designation, canEditStock, and assigned outlet to users/{uid} and userPresence/{uid}
+    // Sync designation, assignedModules, canEditStock, and assigned outlet to users/{uid} and userPresence/{uid}
     let resolvedUid = targetUid;
     if (!resolvedUid) {
       const userByEmailSnap = await getDocs(
@@ -2714,6 +2718,7 @@ export async function saveTeamMemberSlot(params: {
           canEditStock: cleanCanEditStock,
           assignedOutletId: cleanAssignedOutletId,
           assignedOutletName: cleanAssignedOutletName,
+          assignedModules: cleanAssignedModules,
           updatedAt: serverTimestamp(),
         });
       } else {
@@ -2726,6 +2731,7 @@ export async function saveTeamMemberSlot(params: {
           canEditStock: cleanCanEditStock,
           assignedOutletId: cleanAssignedOutletId,
           assignedOutletName: cleanAssignedOutletName,
+          assignedModules: cleanAssignedModules,
           role: targetRole,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),

@@ -66,7 +66,7 @@ export function TeamPresenceView({
   onBack,
   onOpenChatWithUser,
 }: TeamPresenceViewProps) {
-  const isBn = lang === 'bn';
+  const isMs = lang === 'ms';
   const [selectedEmail, setSelectedEmail] = useState<string | null>(null);
   const [nowTick, setNowTick] = useState(() => Date.now());
   const [busyExportId, setBusyExportId] = useState<string | null>(null);
@@ -185,7 +185,6 @@ export function TeamPresenceView({
     return map;
   }, [deliveryOrderItems]);
 
-  // Date-wise outlets worked on by selectedUser (combining deliveryOrders & legacy OUT transactions)
   const dateWiseOutletActivity = useMemo(() => {
     if (!selectedUser) return [];
     const targetEmail = selectedUser.email.toLowerCase();
@@ -234,16 +233,16 @@ export function TeamPresenceView({
     for (const order of deliveryOrders) {
       const roles: string[] = [];
       if (matchesUser(order.assignedEmail, order.assignedUid)) {
-        roles.push(isBn ? 'অ্যাসাইনড' : 'Assigned');
+        roles.push(isMs ? 'Ditugaskan' : 'Assigned');
       }
       if (matchesUser(order.createdByEmail, order.createdByUid)) {
-        roles.push(isBn ? 'তৈরি' : 'Created');
+        roles.push(isMs ? 'Dibuat' : 'Created');
       }
       if (
         matchesUser(order.updatedByEmail, order.updatedByUid) &&
         !matchesUser(order.createdByEmail, order.createdByUid)
       ) {
-        roles.push(isBn ? 'আপডেট' : 'Updated');
+        roles.push(isMs ? 'Dikemas Kini' : 'Updated');
       }
       if (roles.length === 0) continue;
 
@@ -272,7 +271,7 @@ export function TeamPresenceView({
           a.outletName.localeCompare(b.outletName),
         ),
       }));
-  }, [selectedUser, deliveryOrders, orderItemsByOrderId, transactions, isBn]);
+  }, [selectedUser, deliveryOrders, orderItemsByOrderId, transactions, isMs]);
 
   const myEmail = (currentUser.email || '').trim().toLowerCase();
 
@@ -289,27 +288,27 @@ export function TeamPresenceView({
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>
               {selectedUser
-                ? isBn
-                  ? 'সব ইউজার'
+                ? isMs
+                  ? 'Semua Pengguna'
                   : 'All Users'
-                : isBn
-                  ? 'হোম পেজ'
-                  : 'Outlets'}
+                : isMs
+                  ? 'Menu Utama'
+                  : 'Back'}
             </span>
           </button>
           <div>
             <h1 className="text-base sm:text-lg font-semibold text-slate-900">
               {selectedUser
-                ? `${selectedUser.name} — ${isBn ? 'তারিখ অনুযায়ী আউটলেট কাজ' : 'Date-Wise Outlets'}`
-                : isBn
-                  ? `লাইভ টিম ও অনলাইন অবস্থা (${onlineCount}/${directory.length} অনলাইন)`
+                ? `${selectedUser.name} — ${isMs ? 'Outlet Mengikut Tarikh' : 'Date-Wise Outlets'}`
+                : isMs
+                  ? `Pasukan Langsung & Outlet Aktif (${onlineCount}/${directory.length} Dalam Talian)`
                   : `Live Team & Active Outlets (${onlineCount}/${directory.length} Online)`}
             </h1>
             <p className="text-xs text-slate-500 mt-0.5">
               {selectedUser
-                ? `${selectedUser.loginId} · ${selectedUser.online ? (isBn ? 'এখন অনলাইন' : 'Currently Online') : isBn ? 'অফলাইন' : 'Offline'}`
-                : isBn
-                  ? 'কে অনলাইন/অফলাইন ও কোন আউটলেটে কাজ করছে তা রিয়েল-টাইমে দেখুন। ইউজার আইডিতে ক্লিক করলে তারিখ অনুযায়ী আউটলেট হিস্ট্রি দেখা যাবে।'
+                ? `${selectedUser.loginId} · ${selectedUser.online ? (isMs ? 'Dalam Talian Sekarang' : 'Currently Online') : isMs ? 'Luar Talian' : 'Offline'}`
+                : isMs
+                  ? 'Lihat siapa dalam/luar talian dan outlet yang sedang dikendalikan secara langsung. Klik pengguna untuk sejarah harian.'
                   : 'See who is online/offline and which outlet they are working on in real time. Click any user to view date-wise outlets worked on.'}
             </p>
           </div>
@@ -322,8 +321,8 @@ export function TeamPresenceView({
               selectedUser && selectedUser.email !== myEmail ? selectedUser.email : 'all',
               selectedUser && selectedUser.email !== myEmail
                 ? selectedUser.name
-                : isBn
-                  ? 'সব টিম'
+                : isMs
+                  ? 'Semua Pasukan'
                   : 'All Team',
             )
           }
@@ -332,17 +331,17 @@ export function TeamPresenceView({
           <MessageSquare className="w-4 h-4" />
           <span>
             {selectedUser && selectedUser.email !== myEmail
-              ? isBn
-                ? `${selectedUser.name}-কে মেসেজ`
+              ? isMs
+                ? `Mesej ${selectedUser.name}`
                 : `Message ${selectedUser.name}`
-              : isBn
-                ? 'টিম লাইভ মেসেজ'
+              : isMs
+                ? 'Buka Mesej Langsung'
                 : 'Open Live Chat'}
           </span>
         </button>
       </section>
 
-      {/* Selected User Detail View: Date-Wise Outlets Worked On */}
+      {/* Selected User Detail View */}
       {selectedUser ? (
         <section className="space-y-4">
           <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -362,7 +361,7 @@ export function TeamPresenceView({
                       selectedUser.online ? 'text-emerald-700' : 'text-slate-500'
                     }`}
                   >
-                    · {selectedUser.online ? (isBn ? 'অনলাইন' : 'Online') : isBn ? 'অফলাইন' : 'Offline'}
+                    · {selectedUser.online ? (isMs ? 'Dalam Talian' : 'Online') : isMs ? 'Luar Talian' : 'Offline'}
                   </span>
                 </div>
                 <p className="text-xs font-mono text-slate-500">
@@ -372,8 +371,8 @@ export function TeamPresenceView({
                   <p className="text-xs font-semibold text-blue-700 flex items-center gap-1.5">
                     <Truck className="w-3.5 h-3.5 shrink-0" />
                     <span>
-                      {isBn
-                        ? `এখন কাজ করছে: ${selectedUser.activeOutletName}`
+                      {isMs
+                        ? `Sedang mengurus: ${selectedUser.activeOutletName}`
                         : `Working on: ${selectedUser.activeOutletName}`}
                       {selectedUser.activeTaskLabel ? ` (${selectedUser.activeTaskLabel})` : ''}
                     </span>
@@ -387,14 +386,14 @@ export function TeamPresenceView({
                 <p className="text-base font-bold font-mono tabular-nums text-slate-900">
                   {dateWiseOutletActivity.length}
                 </p>
-                <p className="text-[11px] text-slate-500">{isBn ? 'মোট দিন' : 'Active Days'}</p>
+                <p className="text-[11px] text-slate-500">{isMs ? 'Hari Aktif' : 'Active Days'}</p>
               </div>
               <div className="bg-slate-50 border border-slate-200 rounded-lg px-3.5 py-2 text-center">
                 <p className="text-base font-bold font-mono tabular-nums text-blue-700">
                   {dateWiseOutletActivity.reduce((s, d) => s + d.outlets.length, 0)}
                 </p>
                 <p className="text-[11px] text-slate-500">
-                  {isBn ? 'আউটলেট ভিজিট' : 'Outlet Entries'}
+                  {isMs ? 'Rekod Outlet' : 'Outlet Entries'}
                 </p>
               </div>
             </div>
@@ -402,8 +401,8 @@ export function TeamPresenceView({
 
           {dateWiseOutletActivity.length === 0 ? (
             <div className="bg-white border border-slate-200 rounded-xl py-12 px-4 text-center text-sm text-slate-500">
-              {isBn
-                ? `${selectedUser.name} এখনো কোনো আউটলেট ডেলিভারির কাজ করেননি।`
+              {isMs
+                ? `Tiada rekod kerja penghantaran outlet lagi untuk ${selectedUser.name}.`
                 : `No outlet delivery work recorded yet for ${selectedUser.name}.`}
             </div>
           ) : (
@@ -419,7 +418,7 @@ export function TeamPresenceView({
                       <h3 className="text-sm font-bold font-mono text-slate-900">{day.dateKey}</h3>
                     </div>
                     <span className="text-xs font-medium text-slate-600">
-                      {day.outlets.length} {isBn ? 'টি আউটলেট' : 'outlets'}
+                      {day.outlets.length} outlet
                     </span>
                   </div>
 
@@ -432,7 +431,7 @@ export function TeamPresenceView({
                             <h4 className="text-sm font-bold text-slate-900">{bucket.outletName}</h4>
                           </div>
                           <span className="text-xs font-mono tabular-nums font-bold text-blue-700">
-                            {bucket.totalUnits.toLocaleString()} {isBn ? 'মোট ইউনিট' : 'units'}
+                            {bucket.totalUnits.toLocaleString()} unit
                           </span>
                         </div>
 
@@ -448,8 +447,7 @@ export function TeamPresenceView({
                                 </span>
                                 <span className="text-slate-500">· {roles.join(' / ')}</span>
                                 <span className="font-mono tabular-nums text-slate-700">
-                                  · {items.length} {isBn ? 'টি আইটেম' : 'items'} · {order.totalQty}{' '}
-                                  {isBn ? 'মোট' : 'qty'}
+                                  · {items.length} item · {order.totalQty} qty
                                 </span>
                               </div>
 
@@ -545,7 +543,7 @@ export function TeamPresenceView({
         <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
           {directory.length === 0 ? (
             <div className="py-12 px-4 text-center text-sm text-slate-500">
-              {isBn ? 'কোনো ইউজার পাওয়া যায়নি।' : 'No team users found yet.'}
+              {isMs ? 'Tiada ahli pasukan ditemui lagi.' : 'No team users found yet.'}
             </div>
           ) : (
             <div className="divide-y divide-slate-200">
@@ -576,7 +574,7 @@ export function TeamPresenceView({
                           </span>
                           {isSelf && (
                             <span className="text-[11px] font-semibold text-slate-500">
-                              ({isBn ? 'আপনি' : 'You'})
+                              ({isMs ? 'Anda' : 'You'})
                             </span>
                           )}
                           <span
@@ -584,7 +582,7 @@ export function TeamPresenceView({
                               member.online ? 'text-emerald-700' : 'text-slate-400'
                             }`}
                           >
-                            · {member.online ? (isBn ? 'অনলাইন' : 'Online') : isBn ? 'অফলাইন' : 'Offline'}
+                            · {member.online ? (isMs ? 'Dalam Talian' : 'Online') : isMs ? 'Luar Talian' : 'Offline'}
                           </span>
                         </div>
 
@@ -597,23 +595,23 @@ export function TeamPresenceView({
                             <p className="text-xs font-semibold text-blue-700 flex items-center gap-1.5 pt-0.5">
                               <Truck className="w-3.5 h-3.5 shrink-0" />
                               <span className="truncate">
-                                {isBn
-                                  ? `কাজ করছে: ${member.activeOutletName}`
+                                {isMs
+                                  ? `Sedang mengurus: ${member.activeOutletName}`
                                   : `Working on: ${member.activeOutletName}`}
                                 {member.activeTaskLabel ? ` · ${member.activeTaskLabel}` : ''}
                               </span>
                             </p>
                           ) : (
                             <p className="text-xs text-emerald-700 pt-0.5">
-                              {isBn ? 'অনলাইন · ওয়্যারহাউসে আছেন' : 'Online · Active in Warehouse'}
+                              {isMs ? 'Dalam Talian · Aktif di Gudang' : 'Online · Active in Warehouse'}
                             </p>
                           )
                         ) : (
                           <p className="text-xs text-slate-400 pt-0.5">
                             {member.lastSeenMs
-                              ? `${isBn ? 'সর্বশেষ দেখা:' : 'Last seen:'} ${new Date(member.lastSeenMs).toLocaleString()}`
-                              : isBn
-                                ? 'এখন অফলাইন'
+                              ? `${isMs ? 'Terakhir dilihat:' : 'Last seen:'} ${new Date(member.lastSeenMs).toLocaleString()}`
+                              : isMs
+                                ? 'Luar talian sekarang'
                                 : 'Currently offline'}
                           </p>
                         )}
@@ -628,7 +626,7 @@ export function TeamPresenceView({
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-semibold text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg whitespace-nowrap"
                         >
                           <MessageSquare className="w-3.5 h-3.5" />
-                          <span>{isBn ? 'মেসেজ' : 'Message'}</span>
+                          <span>{isMs ? 'Mesej' : 'Message'}</span>
                         </button>
                       )}
 
@@ -637,7 +635,7 @@ export function TeamPresenceView({
                         onClick={() => setSelectedEmail(member.email)}
                         className="inline-flex items-center gap-1 px-3 py-1.5 min-h-[36px] text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 rounded-lg whitespace-nowrap"
                       >
-                        <span>{isBn ? 'আউটলেট হিস্ট্রি' : 'Outlets Worked'}</span>
+                        <span>{isMs ? 'Sejarah Outlet' : 'Outlets Worked'}</span>
                         <ChevronRight className="w-3.5 h-3.5" />
                       </button>
                     </div>

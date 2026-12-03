@@ -20,6 +20,7 @@ import {
 import {
   ADMIN_EMAIL,
   formatDisplayLoginId,
+  resolveUserModules,
   type Category,
   type ChatMessage,
   type DeliveryOrder,
@@ -296,16 +297,33 @@ function WarehouseApp() {
 
   const currentDesignation = isSuperAdmin
     ? 'Super Admin'
-    : (ownProfile?.designation || matchedTeamMember?.designation || 'Warehouse Staff').trim();
+    : (matchedTeamMember?.designation || ownProfile?.designation || 'Warehouse Staff').trim();
 
   const canEditStock =
-    isSuperAdmin || Boolean(ownProfile?.canEditStock ?? matchedTeamMember?.canEditStock);
+    isSuperAdmin || Boolean(matchedTeamMember?.canEditStock ?? ownProfile?.canEditStock);
 
   const assignedOutletId = (
-    ownProfile?.assignedOutletId ||
-    matchedTeamMember?.assignedOutletId ||
+    matchedTeamMember?.assignedOutletId ??
+    ownProfile?.assignedOutletId ??
     ''
   ).trim();
+
+  const assignedOutletName = (
+    matchedTeamMember?.assignedOutletName ??
+    ownProfile?.assignedOutletName ??
+    ''
+  ).trim();
+
+  const assignedModules = useMemo(
+    () =>
+      resolveUserModules({
+        isSuperAdmin,
+        assignedModules: matchedTeamMember?.assignedModules ?? ownProfile?.assignedModules,
+        designation: currentDesignation,
+        assignedOutletId,
+      }),
+    [isSuperAdmin, matchedTeamMember, ownProfile, currentDesignation, assignedOutletId],
+  );
 
   const currentDisplayName =
     ownProfile?.displayName ||
@@ -434,7 +452,7 @@ function WarehouseApp() {
   if (!authReady) {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center text-sm text-slate-600">
-        {lang === 'bn' ? 'লোড হচ্ছে...' : 'Loading warehouse...'}
+        {lang === 'ms' ? 'Memuatkan gudang...' : 'Loading warehouse...'}
       </div>
     );
   }
@@ -443,7 +461,7 @@ function WarehouseApp() {
     return (
       <AuthGate
         lang={lang}
-        onToggleLang={() => setLang((l) => (l === 'en' ? 'bn' : 'en'))}
+        onToggleLang={() => setLang((l) => (l === 'en' ? 'ms' : 'en'))}
       />
     );
   }
@@ -452,7 +470,7 @@ function WarehouseApp() {
     return (
       <AuthGate
         lang={lang}
-        onToggleLang={() => setLang((l) => (l === 'en' ? 'bn' : 'en'))}
+        onToggleLang={() => setLang((l) => (l === 'en' ? 'ms' : 'en'))}
         unauthorizedUser={user}
       />
     );
@@ -483,7 +501,7 @@ function WarehouseApp() {
             <button
               type="button"
               onClick={() => setProfileModalOpen(true)}
-              title={lang === 'bn' ? 'প্রোফাইল ও ছবি আপডেট' : 'Update Profile & Photo'}
+              title={lang === 'ms' ? 'Kemas Kini Profil & Foto' : 'Update Profile & Photo'}
               className="inline-flex items-center gap-2 px-2 sm:px-2.5 py-1 min-h-[40px] bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
             >
               <UserAvatar
@@ -505,10 +523,10 @@ function WarehouseApp() {
 
             <button
               type="button"
-              onClick={() => setLang((l) => (l === 'en' ? 'bn' : 'en'))}
+              onClick={() => setLang((l) => (l === 'en' ? 'ms' : 'en'))}
               className="px-2.5 sm:px-3 py-1.5 min-h-[40px] text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
             >
-              {lang === 'en' ? 'বাংলা' : 'EN'}
+              {lang === 'en' ? 'BM' : 'EN'}
             </button>
 
             <button
@@ -519,7 +537,7 @@ function WarehouseApp() {
             >
               <LogOut className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">
-                {lang === 'bn' ? 'সাইন আউট' : 'Sign Out'}
+                {lang === 'ms' ? 'Log Keluar' : 'Sign Out'}
               </span>
             </button>
           </div>
@@ -545,6 +563,8 @@ function WarehouseApp() {
           currentDesignation={currentDesignation}
           canEditStock={canEditStock}
           assignedOutletId={assignedOutletId}
+          assignedOutletName={assignedOutletName}
+          assignedModules={assignedModules}
           isSuperAdmin={isSuperAdmin}
           allowedEmails={allowedEmails}
           loadingData={loadingData}

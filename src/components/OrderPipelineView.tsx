@@ -1,4 +1,5 @@
 import {
+  ArrowLeft,
   Camera,
   Check,
   CheckCircle2,
@@ -16,7 +17,7 @@ import {
   UserCheck,
   X,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
   assignWarehousePicker,
@@ -48,6 +49,8 @@ type StageTab =
   | 'delivered'
   | 'all';
 
+type PipelineModuleId = 'order-receive' | 'warehouse-pick' | 'lalamove-dispatch';
+
 interface OrderPipelineViewProps {
   lang: Language;
   outlets: Outlet[];
@@ -58,7 +61,11 @@ interface OrderPipelineViewProps {
   user: User;
   currentDisplayName: string;
   isSuperAdmin: boolean;
+  allowedPipelineModules: PipelineModuleId[];
+  canCreateOutletOrder: boolean;
+  activeMode: PipelineModuleId;
   allowedEmails: string[];
+  onBack: () => void;
   onPrintOrder: (order: DeliveryOrder, items: DeliveryOrderItem[]) => void;
   onEditConfirmedOrder: (order: DeliveryOrder) => void;
   onAddOnConfirmedOrder: (order: DeliveryOrder) => void;
@@ -68,8 +75,13 @@ interface OrderPipelineViewProps {
 
 export function getEffectiveOrderStatus(order: DeliveryOrder): OrderStatus {
   if (order.status) return order.status;
-  // Orders created before the multi-stage pipeline were already deducted & dispatched
   return 'delivered';
+}
+
+function defaultStageForMode(mode: PipelineModuleId): StageTab {
+  if (mode === 'order-receive') return 'new';
+  if (mode === 'warehouse-pick') return 'picking';
+  return 'ready_for_move';
 }
 
 export function OrderPipelineView({
@@ -82,16 +94,29 @@ export function OrderPipelineView({
   user,
   currentDisplayName,
   isSuperAdmin,
+  allowedPipelineModules,
+  canCreateOutletOrder,
+  activeMode,
   allowedEmails,
+  onBack,
   onPrintOrder,
   onEditConfirmedOrder,
   onAddOnConfirmedOrder,
   onNewOutletOrder,
   onToast,
 }: OrderPipelineViewProps) {
-  const isBn = lang === 'bn';
+  const isMs = lang === 'ms';
 
-  const [stageTab, setStageTab] = useState<StageTab>('new');
+  const canReceive = isSuperAdmin || allowedPipelineModules.includes('order-receive');
+  const canPick = isSuperAdmin || allowedPipelineModules.includes('warehouse-pick');
+  const canLalamove = isSuperAdmin || allowedPipelineModules.includes('lalamove-dispatch');
+
+  const [stageTab, setStageTab] = useState<StageTab>(() => defaultStageForMode(activeMode));
+
+  useEffect(() => {
+    setStageTab(defaultStageForMode(activeMode));
+  }, [activeMode]);
+
   const [outletFilter, setOutletFilter] = useState('all');
   const [dateFilter, setDateFilter] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -105,7 +130,7 @@ export function OrderPipelineView({
   const [finalAddSearch, setFinalAddSearch] = useState('');
   const [finalError, setFinalError] = useState<string | null>(null);
 
-  // Lalamove dispatch inline/modal state
+  // Lalamove dispatch modal state
   const [lalamoveOrder, setLalamoveOrder] = useState<DeliveryOrder | null>(null);
   const [lalamoveInput, setLalamoveInput] = useState('');
   const [lalamoveError, setLalamoveError] = useState<string | null>(null);
@@ -182,6 +207,56 @@ export function OrderPipelineView({
     return c;
   }, [deliveryOrders]);
 
+  // Restrict tabs strictly to what the user is assigned to perform
+  const tabs = useMemo(() => {
+    const list: Array<{ key: StageTab; label: string; count: number }> = [];
+    if (canReceive) {
+      list.push({
+        key: 'new',
+        label: isMs ? '1. Baharu & Senarai Akhir' : '1. New & Finalize',
+        count: stageCounts.new,
+      });
+    }
+    if (canPick) {
+      list.push({
+        key: 'picking',
+        label: isMs ? '2. Pilihan Gudang' : '2. Warehouse Pick',
+        count: stageCounts.picking,
+      });
+    }
+    if (canLalamove) {
+      list.push({
+        key: 'ready_for_move',
+        label: isMs ? '3. Sedia Dihantar' : '3. Ready for Move',
+        count: stageCounts.ready_for_move,
+      });
+      list.push({
+        key: 'out_for_delivery',
+        label: isMs ? '4. Lalamove Keluar' : '4. Lalamove Out',
+        count: stageCounts.out_for_delivery,
+      });
+      list.push({
+        key: 'delivered',
+        label: isMs ? '5. Dihantar (Bukti)' : '5. Delivered',
+        count: stageCounts.delivered,
+      });
+    }
+    if (isSuperAdmin) {
+      list.push({
+        key: 'all',
+        label: isMs ? 'Semua' : 'All',
+        count: stageCounts.all,
+      });
+    }
+    return list;
+  }, [canReceive, canPick, canLalamove, isSuperAdmin, isMs, stageCounts]);
+
+  useEffect(() => {
+    if (tabs.length > 0 && !tabs.some((t) => t.key === stageTab)) {
+      setStageTab(tabs[0].key);
+    }
+  }, [tabs, stageTab]);
+
   const visibleOrders = useMemo(() => {
     return deliveryOrders.filter((order) => {
       if (outletFilter !== 'all' && order.outletId !== outletFilter) return false;
@@ -197,38 +272,39 @@ export function OrderPipelineView({
     switch (status) {
       case 'pending_review':
         return {
-          label: isBn ? 'নতুন অর্ডার' : 'New Order',
+          label: isMs ? 'Pesanan Baharu' : 'New Order',
           colorClass: 'text-amber-700',
         };
       case 'received':
         return {
-          label: isBn ? 'রিসিভ হয়েছে' : 'Received',
+          label: isMs ? 'Diterima' : 'Received',
           colorClass: 'text-blue-700',
         };
       case 'picking':
         return {
-          label: isBn ? 'ওয়্যারহাউস পিকিং' : 'Warehouse Picking',
+          label: isMs ? 'Pilihan Gudang' : 'Warehouse Picking',
           colorClass: 'text-indigo-700',
         };
       case 'ready_for_move':
         return {
-          label: isBn ? 'মুভের জন্য রেডি' : 'Ready for Move',
+          label: isMs ? 'Sedia Dihantar' : 'Ready for Move',
           colorClass: 'text-teal-700',
         };
       case 'out_for_delivery':
         return {
-          label: isBn ? 'লালামুভে পথে আছে' : 'Out for Delivery',
+          label: isMs ? 'Dalam Penghantaran' : 'Out for Delivery',
           colorClass: 'text-orange-700',
         };
       case 'delivered':
         return {
-          label: isBn ? 'ডেলিভারি সম্পন্ন' : 'Delivered',
+          label: isMs ? 'Selesai Dihantar' : 'Delivered',
           colorClass: 'text-emerald-700',
         };
     }
   };
 
   const handleMarkReceived = async (order: DeliveryOrder) => {
+    if (!canReceive) return;
     setBusyId(order.id);
     try {
       await receiveOutletOrder({
@@ -238,8 +314,8 @@ export function OrderPipelineView({
         performedByEmail: performerEmail,
       });
       onToast(
-        isBn
-          ? `${order.orderNo} অর্ডার রিসিভ করা হয়েছে।`
+        isMs
+          ? `Pesanan ${order.orderNo} ditandakan diterima.`
           : `Marked ${order.orderNo} as received.`,
       );
     } catch (err) {
@@ -250,6 +326,7 @@ export function OrderPipelineView({
   };
 
   const openFinalizeModal = (order: DeliveryOrder) => {
+    if (!canReceive) return;
     const lines = orderItemsByOrderId.get(order.id) || [];
     const map: Record<string, string> = {};
     for (const line of lines) {
@@ -291,7 +368,7 @@ export function OrderPipelineView({
   }, [products, finalQtyMap, finalAddSearch]);
 
   const handleSubmitFinalList = async () => {
-    if (!finalizingOrder) return;
+    if (!finalizingOrder || !canReceive) return;
     setFinalError(null);
 
     const finalItems: Array<{ productId: string; quantity: number }> = [];
@@ -304,8 +381,8 @@ export function OrderPipelineView({
 
     if (finalItems.length === 0) {
       setFinalError(
-        isBn
-          ? 'ফাইনাল লিস্টে অন্তত একটি পণ্য রাখতে হবে।'
+        isMs
+          ? 'Senarai akhir mesti mempunyai sekurang-kurangnya satu item.'
           : 'Final list must include at least one item.',
       );
       return;
@@ -330,10 +407,12 @@ export function OrderPipelineView({
       const orderNo = finalizingOrder.orderNo;
       const outletName = finalizingOrder.outletName;
       setFinalizingOrder(null);
-      setStageTab('picking');
+      if (canPick) {
+        setStageTab('picking');
+      }
       onToast(
-        isBn
-          ? `${outletName} (${orderNo}) ফাইনাল লিস্ট ওয়্যারহাউসে পাঠানো হয়েছে এবং স্টক সমন্বয় হয়েছে।`
+        isMs
+          ? `Senarai akhir ${outletName} (${orderNo}) dihantar ke Pilihan Gudang & ditolak daripada stok.`
           : `Final list for ${outletName} (${orderNo}) sent to Warehouse Picking & deducted from stock.`,
       );
     } catch (err) {
@@ -344,6 +423,7 @@ export function OrderPipelineView({
   };
 
   const handleAssignPicker = async (order: DeliveryOrder, targetEmail: string) => {
+    if (!canPick) return;
     const picker = assignableStaff.find((s) => s.email === targetEmail.toLowerCase());
     if (!picker) return;
     setBusyId(order.id);
@@ -356,8 +436,8 @@ export function OrderPipelineView({
         performedByEmail: performerEmail,
       });
       onToast(
-        isBn
-          ? `${order.outletName} পিকিং দায়িত্ব ${picker.name}-কে দেওয়া হয়েছে।`
+        isMs
+          ? `${picker.name} ditugaskan untuk ${order.outletName} (${order.orderNo}).`
           : `Assigned ${picker.name} to pick ${order.outletName} (${order.orderNo}).`,
       );
     } catch (err) {
@@ -372,6 +452,7 @@ export function OrderPipelineView({
     line: DeliveryOrderItem,
     allLines: DeliveryOrderItem[],
   ) => {
+    if (!canPick) return;
     try {
       await toggleOrderItemPicked({
         orderId: order.id,
@@ -388,6 +469,7 @@ export function OrderPipelineView({
   };
 
   const handleReadyForMove = async (order: DeliveryOrder) => {
+    if (!canPick) return;
     setBusyId(order.id);
     try {
       await markOrderReadyForMove({
@@ -397,8 +479,8 @@ export function OrderPipelineView({
         performedByEmail: performerEmail,
       });
       onToast(
-        isBn
-          ? `${order.outletName} (${order.orderNo}) "Ready for Move"-এ পাঠানো হয়েছে।`
+        isMs
+          ? `${order.outletName} (${order.orderNo}) ditandakan Sedia Dihantar.`
           : `${order.outletName} (${order.orderNo}) marked Ready for Move.`,
       );
     } catch (err) {
@@ -409,12 +491,12 @@ export function OrderPipelineView({
   };
 
   const handleConfirmLalamove = async () => {
-    if (!lalamoveOrder) return;
+    if (!lalamoveOrder || !canLalamove) return;
     setLalamoveError(null);
     if (!lalamoveInput.trim()) {
       setLalamoveError(
-        isBn
-          ? 'লালামুভ ড্রাইভারের নাম, ফোন বা বুকিং রেফারেন্স লিখুন।'
+        isMs
+          ? 'Masukkan nama pemandu Lalamove, nombor plat, atau rujukan tempahan.'
           : 'Enter Lalamove driver name, phone, or booking ref.',
       );
       return;
@@ -433,8 +515,8 @@ export function OrderPipelineView({
       setLalamoveInput('');
       setStageTab('out_for_delivery');
       onToast(
-        isBn
-          ? `${oNo} লালামুভে ডেলিভারির জন্য পাঠানো হয়েছে।`
+        isMs
+          ? `${oNo} dihantar melalui Lalamove (Dalam Penghantaran).`
           : `${oNo} dispatched via Lalamove (Out for Delivery).`,
       );
     } catch (err) {
@@ -459,13 +541,13 @@ export function OrderPipelineView({
   };
 
   const handleCompleteDelivery = async () => {
-    if (!proofOrder) return;
+    if (!proofOrder || !canLalamove) return;
     setProofError(null);
     const safe = sanitizeProofImageUrl(proofPreviewUrl);
     if (!safe) {
       setProofError(
-        isBn
-          ? 'ডেলিভারি প্রুফ হিসেবে একটি ছবি আপলোড করুন।'
+        isMs
+          ? 'Sila muat naik foto bukti penghantaran terlebih dahulu.'
           : 'Please attach a delivery proof photo first.',
       );
       return;
@@ -484,8 +566,8 @@ export function OrderPipelineView({
       setProofPreviewUrl('');
       setStageTab('delivered');
       onToast(
-        isBn
-          ? `${oNo} ডেলিভারি প্রুফ সহ সম্পন্ন হয়েছে।`
+        isMs
+          ? `${oNo} selesai dihantar dengan foto bukti.`
           : `${oNo} marked Delivered with proof photo.`,
       );
     } catch (err) {
@@ -499,7 +581,7 @@ export function OrderPipelineView({
     setExportingId(order.id);
     try {
       await downloadOrderAsImage(order, items, lang);
-      onToast(isBn ? `${order.orderNo} ইমেজ ডাউনলোড হয়েছে।` : `Saved ${order.orderNo} PNG.`);
+      onToast(isMs ? `Imej ${order.orderNo} disimpan.` : `Saved ${order.orderNo} PNG.`);
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Failed to save image.');
     } finally {
@@ -511,7 +593,7 @@ export function OrderPipelineView({
     setExportingId(order.id);
     try {
       await downloadOrderAsPdf(order, items, lang);
-      onToast(isBn ? `${order.orderNo} PDF ডাউনলোড হয়েছে।` : `Saved ${order.orderNo} PDF.`);
+      onToast(isMs ? `PDF ${order.orderNo} disimpan.` : `Saved ${order.orderNo} PDF.`);
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Failed to save PDF.');
     } finally {
@@ -519,63 +601,53 @@ export function OrderPipelineView({
     }
   };
 
-  const tabs: Array<{ key: StageTab; label: string; count: number }> = [
-    {
-      key: 'new',
-      label: isBn ? '১. নতুন ও ফাইনাল লিস্ট' : '1. New & Finalize',
-      count: stageCounts.new,
-    },
-    {
-      key: 'picking',
-      label: isBn ? '২. ওয়্যারহাউস পিক' : '2. Warehouse Pick',
-      count: stageCounts.picking,
-    },
-    {
-      key: 'ready_for_move',
-      label: isBn ? '৩. রেডি ফর মুভ' : '3. Ready for Move',
-      count: stageCounts.ready_for_move,
-    },
-    {
-      key: 'out_for_delivery',
-      label: isBn ? '৪. লালামুভ ডেলিভারি' : '4. Lalamove Out',
-      count: stageCounts.out_for_delivery,
-    },
-    {
-      key: 'delivered',
-      label: isBn ? '৫. ডেলিভার্ড (প্রুফ)' : '5. Delivered',
-      count: stageCounts.delivered,
-    },
-    {
-      key: 'all',
-      label: isBn ? 'সব' : 'All',
-      count: stageCounts.all,
-    },
-  ];
+  const pageHeading =
+    activeMode === 'order-receive'
+      ? isMs
+        ? 'Terima Pesanan & Senarai Akhir'
+        : 'Order Receive & Final List'
+      : activeMode === 'warehouse-pick'
+        ? isMs
+          ? 'Pilihan Stok Gudang'
+          : 'Warehouse Picking'
+        : isMs
+          ? 'Lalamove & Bukti Penghantaran'
+          : 'Lalamove & Delivery Proof';
 
   return (
     <div className="space-y-4">
       {/* Stage Navigation & Filters */}
       <section className="bg-white border border-slate-200 rounded-xl p-4 sm:px-6 sm:py-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h1 className="font-display text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
-              {isBn ? 'অর্ডার ও ডেলিভারি ওয়ার্কফ্লো' : 'Live Order & Delivery Workflow'}
-            </h1>
-            <p className="text-xs text-slate-500 mt-0.5">
-              {isBn
-                ? 'অর্ডার রিসিভ -> ফাইনাল লিস্ট -> ওয়্যারহাউস পিক -> রেডি ফর মুভ -> লালামুভ ও ডেলিভারি প্রুফ।'
-                : 'Outlet Order -> Receiver Final List -> Warehouse Picking -> Ready for Move -> Lalamove -> Proof Photo.'}
-            </p>
+          <div className="flex items-start sm:items-center gap-3">
+            <button
+              type="button"
+              onClick={onBack}
+              className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg whitespace-nowrap shrink-0"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>{isMs ? 'Kembali' : 'Back'}</span>
+            </button>
+            <div>
+              <h1 className="font-display text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
+                {pageHeading}
+              </h1>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {isMs
+                  ? 'Kemaskini masa nyata merentas pasukan gudang dan outlet.'
+                  : 'Real-time warehouse order workflow synced across your team.'}
+              </p>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <select
               value={outletFilter}
               onChange={(e) => setOutletFilter(e.target.value)}
-              aria-label={isBn ? 'আউটলেট ফিল্টার' : 'Filter by outlet'}
+              aria-label={isMs ? 'Tapis outlet' : 'Filter by outlet'}
               className="px-3 py-2 min-h-[40px] text-xs border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
             >
-              <option value="all">{isBn ? 'সব আউটলেট' : 'All Outlets'}</option>
+              <option value="all">{isMs ? 'Semua Outlet' : 'All Outlets'}</option>
               {outlets.map((o) => (
                 <option key={o.id} value={o.id}>
                   {o.name}
@@ -587,22 +659,24 @@ export function OrderPipelineView({
               type="date"
               value={dateFilter}
               onChange={(e) => setDateFilter(e.target.value)}
-              aria-label={isBn ? 'তারিখ ফিল্টার' : 'Filter by date'}
+              aria-label={isMs ? 'Tapis tarikh' : 'Filter by date'}
               className="px-3 py-2 min-h-[40px] text-xs font-mono border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
             />
 
-            <button
-              type="button"
-              onClick={onNewOutletOrder}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg whitespace-nowrap shrink-0"
-            >
-              <Plus className="w-4 h-4" />
-              <span>{isBn ? 'নতুন অর্ডার' : 'New Order'}</span>
-            </button>
+            {canCreateOutletOrder && (
+              <button
+                type="button"
+                onClick={onNewOutletOrder}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-4 h-4" />
+                <span>{isMs ? 'Pesanan Baharu' : 'New Order'}</span>
+              </button>
+            )}
           </div>
         </div>
 
-        {/* Horizontal Scrollable Stage Tabs */}
+        {/* Horizontal Scrollable Stage Tabs (Restricted to User's Assigned Pipeline Modules) */}
         <div className="flex items-center gap-2 overflow-x-auto pb-1 -mx-1 px-1">
           {tabs.map((t) => {
             const active = stageTab === t.key;
@@ -628,18 +702,18 @@ export function OrderPipelineView({
       {visibleOrders.length === 0 ? (
         <section className="bg-white border border-slate-200 rounded-xl py-12 px-4 text-center space-y-3">
           <p className="text-sm text-slate-500">
-            {isBn
-              ? 'এই ধাপে এখন কোনো অর্ডার নেই।'
+            {isMs
+              ? 'Tiada pesanan di peringkat ini buat masa ini.'
               : 'No orders currently in this stage.'}
           </p>
-          {stageTab === 'new' && (
+          {stageTab === 'new' && canCreateOutletOrder && (
             <button
               type="button"
               onClick={onNewOutletOrder}
               className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] text-xs font-semibold text-white bg-blue-700 rounded-lg"
             >
               <Plus className="w-4 h-4" />
-              <span>{isBn ? 'আউটলেট থেকে অর্ডার দিন' : 'Place Outlet Order'}</span>
+              <span>{isMs ? 'Buat Pesanan Outlet' : 'Place Outlet Order'}</span>
             </button>
           )}
         </section>
@@ -689,19 +763,18 @@ export function OrderPipelineView({
 
                     <p className="text-xs text-slate-600 flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums">
                       <span className="font-semibold text-slate-800">
-                        {items.length} {isBn ? 'টি পণ্য' : 'items'} · {order.totalQty}{' '}
-                        {isBn ? 'ইউনিট' : 'units'}
+                        {items.length} item · {order.totalQty} unit
                       </span>
                       <span aria-hidden="true">·</span>
                       <span>
-                        {isBn ? 'অর্ডার:' : 'Ordered by:'}{' '}
+                        {isMs ? 'Dipesan oleh:' : 'Ordered by:'}{' '}
                         <strong className="text-slate-800">{order.createdByName}</strong>
                       </span>
                       {order.receivedByName && (
                         <>
                           <span aria-hidden="true">·</span>
                           <span>
-                            {isBn ? 'রিসিভার:' : 'Received:'}{' '}
+                            {isMs ? 'Diterima:' : 'Received:'}{' '}
                             <strong className="text-slate-800">{order.receivedByName}</strong>
                           </span>
                         </>
@@ -710,7 +783,7 @@ export function OrderPipelineView({
                         <>
                           <span aria-hidden="true">·</span>
                           <span>
-                            {isBn ? 'পিকার:' : 'Picker:'}{' '}
+                            {isMs ? 'Pengambil:' : 'Picker:'}{' '}
                             <strong className="text-slate-800">
                               {order.pickerName || order.assignedName}
                             </strong>
@@ -731,14 +804,14 @@ export function OrderPipelineView({
 
                     {order.note && (
                       <p className="text-xs text-slate-500">
-                        {isBn ? 'নোট:' : 'Note:'} {order.note}
+                        {isMs ? 'Nota:' : 'Note:'} {order.note}
                       </p>
                     )}
                   </div>
 
-                  {/* Action Controls based on Stage */}
+                  {/* Role-Scoped Stage Action Controls */}
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    {(status === 'pending_review' || status === 'received') && (
+                    {canReceive && (status === 'pending_review' || status === 'received') && (
                       <>
                         {status === 'pending_review' && (
                           <button
@@ -748,7 +821,7 @@ export function OrderPipelineView({
                             className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[42px] text-xs font-semibold text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg whitespace-nowrap"
                           >
                             <ClipboardCheck className="w-4 h-4" />
-                            <span>{isBn ? 'অর্ডার রিসিভ' : 'Receive Order'}</span>
+                            <span>{isMs ? 'Terima Pesanan' : 'Receive Order'}</span>
                           </button>
                         )}
                         <button
@@ -759,13 +832,13 @@ export function OrderPipelineView({
                         >
                           <Send className="w-4 h-4" />
                           <span>
-                            {isBn ? 'এডিট ও ফাইনাল লিস্ট পাঠান' : 'Edit Final List & Send to Warehouse'}
+                            {isMs ? 'Ubah Senarai Akhir & Hantar' : 'Edit Final List & Send to Warehouse'}
                           </span>
                         </button>
                       </>
                     )}
 
-                    {status === 'picking' && (
+                    {canPick && status === 'picking' && (
                       <>
                         <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1 min-h-[42px]">
                           <UserCheck className="w-3.5 h-3.5 text-indigo-700 shrink-0" />
@@ -776,7 +849,7 @@ export function OrderPipelineView({
                             className="text-xs font-semibold text-slate-800 bg-transparent focus:outline-none"
                           >
                             <option value="">
-                              {isBn ? 'পিকার অ্যাসাইন করুন...' : 'Assign Picker...'}
+                              {isMs ? 'Tugaskan Pengambil...' : 'Assign Picker...'}
                             </option>
                             {assignableStaff.map((s) => (
                               <option key={s.email} value={s.email}>
@@ -794,13 +867,13 @@ export function OrderPipelineView({
                         >
                           <PackageCheck className="w-4 h-4" />
                           <span>
-                            {isBn ? 'রেডি ফর মুভ' : 'Mark Ready for Move'} ({pickedTotal}/{items.length})
+                            {isMs ? 'Sedia Dihantar' : 'Mark Ready for Move'} ({pickedTotal}/{items.length})
                           </span>
                         </button>
                       </>
                     )}
 
-                    {status === 'ready_for_move' && (
+                    {canLalamove && status === 'ready_for_move' && (
                       <button
                         type="button"
                         disabled={isBusy}
@@ -812,11 +885,11 @@ export function OrderPipelineView({
                         className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[42px] text-xs font-semibold text-white bg-orange-600 hover:bg-orange-700 rounded-lg whitespace-nowrap"
                       >
                         <Truck className="w-4 h-4" />
-                        <span>{isBn ? 'লালামুভ বুক ও ডেলিভারি' : 'Dispatch via Lalamove'}</span>
+                        <span>{isMs ? 'Hantar dengan Lalamove' : 'Dispatch via Lalamove'}</span>
                       </button>
                     )}
 
-                    {status === 'out_for_delivery' && (
+                    {canLalamove && status === 'out_for_delivery' && (
                       <button
                         type="button"
                         disabled={isBusy}
@@ -829,19 +902,19 @@ export function OrderPipelineView({
                       >
                         <Camera className="w-4 h-4" />
                         <span>
-                          {isBn ? 'প্রুফ ছবি দিয়ে ডেলিভারি শেষ করুন' : 'Upload Delivery Proof'}
+                          {isMs ? 'Muat Naik Bukti Penghantaran' : 'Upload Delivery Proof'}
                         </span>
                       </button>
                     )}
 
-                    {/* Standard Export / Edit Utilities */}
+                    {/* Standard Export Utilities */}
                     <button
                       type="button"
                       onClick={() => onPrintOrder(order, items)}
                       className="inline-flex items-center gap-1 px-2.5 py-2 min-h-[40px] text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg whitespace-nowrap"
                     >
                       <Printer className="w-3.5 h-3.5" />
-                      <span className="hidden sm:inline">{isBn ? 'প্রিন্ট' : 'Print'}</span>
+                      <span className="hidden sm:inline">{isMs ? 'Cetak' : 'Print'}</span>
                     </button>
 
                     <button
@@ -864,7 +937,7 @@ export function OrderPipelineView({
                       <span>PDF</span>
                     </button>
 
-                    {(status !== 'delivered' || isSuperAdmin) && order.stockDeducted && (
+                    {canReceive && (status !== 'delivered' || isSuperAdmin) && order.stockDeducted && (
                       <>
                         <button
                           type="button"
@@ -872,7 +945,7 @@ export function OrderPipelineView({
                           className="inline-flex items-center gap-1 px-2.5 py-2 min-h-[40px] text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg whitespace-nowrap"
                         >
                           <Pencil className="w-3.5 h-3.5" />
-                          <span>{isBn ? 'এডিট' : 'Edit'}</span>
+                          <span>{isMs ? 'Ubah' : 'Edit'}</span>
                         </button>
                         <button
                           type="button"
@@ -887,7 +960,7 @@ export function OrderPipelineView({
                   </div>
                 </div>
 
-                {/* Delivery Proof Thumbnail Banner (when Delivered) */}
+                {/* Delivery Proof Thumbnail Banner */}
                 {safeProof && (
                   <div className="px-4 sm:px-6 py-3 bg-emerald-50/60 border-b border-emerald-100 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">
@@ -905,7 +978,7 @@ export function OrderPipelineView({
                       <div className="min-w-0">
                         <p className="text-xs font-bold text-emerald-900 flex items-center gap-1.5">
                           <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-                          <span>{isBn ? 'ডেলিভারি প্রুফ ছবি সংযুক্ত' : 'Delivery Proof Verified'}</span>
+                          <span>{isMs ? 'Bukti Penghantaran Disahkan' : 'Delivery Proof Verified'}</span>
                         </p>
                         <p className="text-[11px] text-emerald-800 truncate">
                           {order.deliveredByName ? `${order.deliveredByName}` : ''}
@@ -919,12 +992,12 @@ export function OrderPipelineView({
                       onClick={() => setViewingProofOrder(order)}
                       className="px-3 py-1.5 min-h-[36px] text-xs font-semibold text-emerald-800 bg-white border border-emerald-200 hover:bg-emerald-50 rounded-lg whitespace-nowrap shrink-0"
                     >
-                      {isBn ? 'ছবি দেখুন' : 'View Photo'}
+                      {isMs ? 'Lihat Foto' : 'View Photo'}
                     </button>
                   </div>
                 )}
 
-                {/* Category-Grouped Items (Interactive Checklist during Picking) */}
+                {/* Category-Grouped Items */}
                 {categoryGroups.length > 0 && (
                   <div className="divide-y divide-slate-200">
                     {categoryGroups.map(([catName, catItems]) => (
@@ -935,9 +1008,9 @@ export function OrderPipelineView({
                         <div className="divide-y divide-slate-100">
                           {catItems.map((it) => {
                             const isPicked = Boolean(it.picked);
-                            const canPick = status === 'picking';
+                            const allowInteractivePick = canPick && status === 'picking';
 
-                            if (canPick) {
+                            if (allowInteractivePick) {
                               return (
                                 <button
                                   key={it.id}
@@ -970,7 +1043,7 @@ export function OrderPipelineView({
                                       </p>
                                       {isPicked && it.pickedByName && (
                                         <p className="text-[11px] text-emerald-700">
-                                          {isBn ? 'পিক করেছেন:' : 'Picked by'} {it.pickedByName}
+                                          {isMs ? 'Diambil oleh' : 'Picked by'} {it.pickedByName}
                                         </p>
                                       )}
                                     </div>
@@ -1018,14 +1091,14 @@ export function OrderPipelineView({
       )}
 
       {/* Modal 1: Order Receiver Final List Editor */}
-      {finalizingOrder && (
+      {finalizingOrder && canReceive && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div className="bg-white border border-slate-200 rounded-t-2xl sm:rounded-xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden">
             <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
               <div>
                 <h2 className="text-base sm:text-lg font-bold text-slate-900">
-                  {isBn
-                    ? `ফাইনাল লিস্ট তৈরি — ${finalizingOrder.outletName}`
+                  {isMs
+                    ? `Sediakan Senarai Akhir — ${finalizingOrder.outletName}`
                     : `Prepare Final List — ${finalizingOrder.outletName}`}
                 </h2>
                 <p className="text-xs text-slate-500 font-mono">
@@ -1046,14 +1119,14 @@ export function OrderPipelineView({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    {isBn ? 'ওয়্যারহাউস পিকার (ঐচ্ছিক)' : 'Assign Warehouse Picker (Optional)'}
+                    {isMs ? 'Tugaskan Pekerja Gudang (Pilihan)' : 'Assign Warehouse Picker (Optional)'}
                   </label>
                   <select
                     value={finalPickerEmail}
                     onChange={(e) => setFinalPickerEmail(e.target.value)}
                     className="w-full px-3 py-2 min-h-[42px] text-xs border border-slate-200 rounded-lg bg-white"
                   >
-                    <option value="">{isBn ? 'পরে অ্যাসাইন হবে' : 'Assign later in Warehouse'}</option>
+                    <option value="">{isMs ? 'Tugaskan kemudian di gudang' : 'Assign later in Warehouse'}</option>
                     {assignableStaff.map((s) => (
                       <option key={s.email} value={s.email}>
                         {s.name} ({s.designation})
@@ -1064,14 +1137,14 @@ export function OrderPipelineView({
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    {isBn ? 'ফাইনাল নোট' : 'Final Note'}
+                    {isMs ? 'Nota Akhir' : 'Final Note'}
                   </label>
                   <input
                     type="text"
                     maxLength={250}
                     value={finalNote}
                     onChange={(e) => setFinalNote(e.target.value)}
-                    placeholder={isBn ? 'নোট লিখুন...' : 'Optional instructions...'}
+                    placeholder={isMs ? 'Arahan tambahan...' : 'Optional instructions...'}
                     className="w-full px-3 py-2 min-h-[42px] text-xs border border-slate-200 rounded-lg"
                   />
                 </div>
@@ -1082,7 +1155,7 @@ export function OrderPipelineView({
                   type="text"
                   value={finalAddSearch}
                   onChange={(e) => setFinalAddSearch(e.target.value)}
-                  placeholder={isBn ? 'পণ্য খুঁজুন বা আরও যোগ করুন...' : 'Search or add other in-stock items...'}
+                  placeholder={isMs ? 'Cari atau tambah item lain...' : 'Search or add other in-stock items...'}
                   className="w-full px-3 py-2 min-h-[40px] text-xs border border-slate-200 rounded-lg bg-slate-50"
                 />
               </div>
@@ -1102,7 +1175,7 @@ export function OrderPipelineView({
                       <div className="min-w-0">
                         <p className="text-xs font-semibold text-slate-900 truncate">{p.name}</p>
                         <p className="text-[11px] font-mono text-slate-500">
-                          {p.sku} · {p.categoryName} · {isBn ? 'স্টক:' : 'Stock:'} {maxStock}{' '}
+                          {p.sku} · {p.categoryName} · {isMs ? 'Stok:' : 'Stock:'} {maxStock}{' '}
                           {p.unit}
                         </p>
                       </div>
@@ -1161,8 +1234,8 @@ export function OrderPipelineView({
 
             <div className="px-5 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-3">
               <p className="text-xs text-slate-600">
-                {isBn
-                  ? 'সাবমিট করলে স্টক থেকে মাইনাস হয়ে ওয়্যারহাউস পিকিং-এ যাবে।'
+                {isMs
+                  ? 'Hantar senarai akan menolak Stok Semasa dan menghantar ke Pilihan Gudang.'
                   : 'Submitting deducts Stock Now & sends list to Warehouse Workers.'}
               </p>
               <div className="flex items-center gap-2 shrink-0">
@@ -1171,7 +1244,7 @@ export function OrderPipelineView({
                   onClick={() => setFinalizingOrder(null)}
                   className="px-3.5 py-2 min-h-[42px] text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg"
                 >
-                  {isBn ? 'বাতিল' : 'Cancel'}
+                  {isMs ? 'Batal' : 'Cancel'}
                 </button>
                 <button
                   type="button"
@@ -1180,11 +1253,11 @@ export function OrderPipelineView({
                   className="px-4 py-2 min-h-[42px] text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg disabled:opacity-50"
                 >
                   {busyId === finalizingOrder.id
-                    ? isBn
-                      ? 'পাঠানো হচ্ছে...'
+                    ? isMs
+                      ? 'Menghantar...'
                       : 'Submitting...'
-                    : isBn
-                      ? 'ওয়্যারহাউসে পাঠান'
+                    : isMs
+                      ? 'Hantar Senarai Akhir'
                       : 'Submit Final List'}
                 </button>
               </div>
@@ -1194,12 +1267,12 @@ export function OrderPipelineView({
       )}
 
       {/* Modal 2: Lalamove Booking / Dispatch */}
-      {lalamoveOrder && (
+      {lalamoveOrder && canLalamove && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div className="bg-white border border-slate-200 rounded-t-2xl sm:rounded-xl max-w-md w-full p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-bold text-slate-900">
-                {isBn ? 'লালামুভ ডেলিভারি কনফার্ম' : 'Dispatch via Lalamove'}
+                {isMs ? 'Hantar melalui Lalamove' : 'Dispatch via Lalamove'}
               </h2>
               <button
                 type="button"
@@ -1217,7 +1290,7 @@ export function OrderPipelineView({
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                {isBn ? 'লালামুভ ড্রাইভার / গাড়ি নম্বর / বুকিং তথ্য' : 'Lalamove Driver / Plate / Booking Ref'}
+                {isMs ? 'Pemandu Lalamove / No. Plat / Rujukan Tempahan' : 'Lalamove Driver / Plate / Booking Ref'}
               </label>
               <input
                 type="text"
@@ -1242,7 +1315,7 @@ export function OrderPipelineView({
                 onClick={() => setLalamoveOrder(null)}
                 className="px-4 py-2.5 min-h-[42px] text-xs font-semibold text-slate-700 bg-slate-100 rounded-lg"
               >
-                {isBn ? 'বাতিল' : 'Cancel'}
+                {isMs ? 'Batal' : 'Cancel'}
               </button>
               <button
                 type="button"
@@ -1251,11 +1324,11 @@ export function OrderPipelineView({
                 className="px-5 py-2.5 min-h-[42px] text-xs font-semibold text-white bg-orange-600 hover:bg-orange-700 rounded-lg disabled:opacity-50"
               >
                 {busyId === lalamoveOrder.id
-                  ? isBn
-                    ? 'সেভ হচ্ছে...'
+                  ? isMs
+                    ? 'Menyimpan...'
                     : 'Saving...'
-                  : isBn
-                    ? 'আউট ফর ডেলিভারি'
+                  : isMs
+                    ? 'Dalam Penghantaran'
                     : 'Out for Delivery'}
               </button>
             </div>
@@ -1264,12 +1337,12 @@ export function OrderPipelineView({
       )}
 
       {/* Modal 3: Delivery Proof Image Upload */}
-      {proofOrder && (
+      {proofOrder && canLalamove && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div className="bg-white border border-slate-200 rounded-t-2xl sm:rounded-xl max-w-md w-full p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-bold text-slate-900">
-                {isBn ? 'ডেলিভারি প্রুফ ছবি দিন' : 'Upload Delivery Proof'}
+                {isMs ? 'Muat Naik Bukti Penghantaran' : 'Upload Delivery Proof'}
               </h2>
               <button
                 type="button"
@@ -1289,11 +1362,11 @@ export function OrderPipelineView({
               <Camera className="w-7 h-7 text-blue-700 mx-auto mb-2" />
               <span className="block text-xs font-semibold text-slate-800">
                 {proofBusy
-                  ? isBn
-                    ? 'ছবি প্রসেস হচ্ছে...'
+                  ? isMs
+                    ? 'Memproses foto...'
                     : 'Processing photo...'
-                  : isBn
-                    ? 'ক্যামেরা দিয়ে ছবি তুলুন বা গ্যালারি থেকে দিন'
+                  : isMs
+                    ? 'Ketik untuk ambil gambar atau pilih dari galeri'
                     : 'Tap to take photo or choose from gallery'}
               </span>
               <input
@@ -1327,7 +1400,7 @@ export function OrderPipelineView({
                 onClick={() => setProofOrder(null)}
                 className="px-4 py-2.5 min-h-[42px] text-xs font-semibold text-slate-700 bg-slate-100 rounded-lg"
               >
-                {isBn ? 'বাতিল' : 'Cancel'}
+                {isMs ? 'Batal' : 'Cancel'}
               </button>
               <button
                 type="button"
@@ -1336,11 +1409,11 @@ export function OrderPipelineView({
                 className="px-5 py-2.5 min-h-[42px] text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg disabled:opacity-45"
               >
                 {busyId === proofOrder.id
-                  ? isBn
-                    ? 'সেভ হচ্ছে...'
+                  ? isMs
+                    ? 'Menyimpan...'
                     : 'Completing...'
-                  : isBn
-                    ? 'ডেলিভারি কনফার্ম'
+                  : isMs
+                    ? 'Sahkan Dihantar'
                     : 'Confirm Delivered'}
               </button>
             </div>

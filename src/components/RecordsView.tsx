@@ -24,7 +24,7 @@ export function RecordsView({
   outlets,
   onBackToOutlets,
 }: RecordsViewProps) {
-  const isBn = lang === 'bn';
+  const isMs = lang === 'ms';
 
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<'ALL' | 'IN' | 'OUT'>('ALL');
@@ -58,16 +58,16 @@ export function RecordsView({
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg whitespace-nowrap shrink-0"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            <span>{isBn ? 'আউটলেট লিস্ট' : 'Outlets'}</span>
+            <span>{isMs ? 'Kembali' : 'Back'}</span>
           </button>
           <div>
             <h1 className="text-base sm:text-lg font-semibold text-slate-900">
-              {isBn ? 'স্থায়ী রেকর্ড ও হিসাব (সকল ইউজার)' : 'Permanent Stock & Delivery Records'}
+              {isMs ? 'Rekod Kekal Pergerakan Stok' : 'Permanent Stock & Delivery Records'}
             </h1>
             <p className="text-xs text-slate-500 mt-0.5">
-              {isBn
-                ? 'প্রতিটি স্টক ইন ও স্টক আউট স্থায়ীভাবে সংরক্ষিত থাকে এবং টিমের সব ইউজার দেখতে পান।'
-                : 'Every Stock In and Stock Out entry is permanently saved and synced live for all team users.'}
+              {isMs
+                ? 'Setiap rekod Stok Masuk dan Stok Keluar disimpan kekal dan disegerakkan secara langsung.'
+                : 'Every Stock In and Stock Out entry is permanently saved and synced live.'}
             </p>
           </div>
         </div>
@@ -79,7 +79,7 @@ export function RecordsView({
           className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-40 rounded-lg whitespace-nowrap shrink-0 self-start lg:self-auto"
         >
           <Download className="w-3.5 h-3.5" />
-          <span>{isBn ? 'CSV ডাউনলোড' : 'Download CSV'}</span>
+          <span>{isMs ? 'Muat Turun CSV' : 'Download CSV'}</span>
         </button>
       </div>
 
@@ -92,7 +92,7 @@ export function RecordsView({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={
-              isBn ? 'পণ্য, আউটলেট বা ইউজার খুঁজুন...' : 'Search item, outlet, or user...'
+              isMs ? 'Cari item, outlet, atau pengguna...' : 'Search item, outlet, or user...'
             }
             className="w-full pl-9 pr-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
           />
@@ -104,9 +104,9 @@ export function RecordsView({
           aria-label="Filter by movement type"
           className="px-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
         >
-          <option value="ALL">{isBn ? 'সব ধরন (ইন ও আউট)' : 'All Types (In & Out)'}</option>
-          <option value="IN">{isBn ? 'শুধু স্টক ইন' : 'Stock In Only'}</option>
-          <option value="OUT">{isBn ? 'শুধু স্টক আউট / ডেলিভারি' : 'Stock Out Only'}</option>
+          <option value="ALL">{isMs ? 'Semua Jenis (Masuk & Keluar)' : 'All Types (In & Out)'}</option>
+          <option value="IN">{isMs ? 'Stok Masuk Sahaja' : 'Stock In Only'}</option>
+          <option value="OUT">{isMs ? 'Stok Keluar Sahaja' : 'Stock Out Only'}</option>
         </select>
 
         <select
@@ -115,7 +115,7 @@ export function RecordsView({
           aria-label="Filter by outlet"
           className="px-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
         >
-          <option value="ALL">{isBn ? 'সব আউটলেট' : 'All Outlets'}</option>
+          <option value="ALL">{isMs ? 'Semua Outlet' : 'All Outlets'}</option>
           {outlets.map((o) => (
             <option key={o.id} value={o.id}>
               {o.name}
@@ -142,7 +142,7 @@ export function RecordsView({
               }}
               className="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 rounded-lg whitespace-nowrap"
             >
-              {isBn ? 'রিসেট' : 'Reset'}
+              {isMs ? 'Set Semula' : 'Reset'}
             </button>
           )}
         </div>
@@ -152,12 +152,11 @@ export function RecordsView({
         <div className="py-12 px-4 text-center space-y-2">
           <History className="w-8 h-8 text-slate-300 mx-auto" />
           <p className="text-sm text-slate-500">
-            {isBn ? 'কোনো স্থায়ী রেকর্ড পাওয়া যায়নি।' : 'No permanent records match these filters.'}
+            {isMs ? 'Tiada rekod sepadan dengan penapis ini.' : 'No permanent records match these filters.'}
           </p>
         </div>
       ) : (
         <>
-          {/* Mobile Cards (< lg) */}
           <div className="divide-y divide-slate-100 lg:hidden">
             {filtered.map((tx) => (
               <div key={tx.id} className="p-4 space-y-1.5">
@@ -175,15 +174,15 @@ export function RecordsView({
                         }
                       >
                         {tx.type === 'IN'
-                          ? isBn
-                            ? 'স্টক ইন'
+                          ? isMs
+                            ? 'Stok Masuk'
                             : 'Stock In'
-                          : isBn
-                            ? 'স্টক আউট'
+                          : isMs
+                            ? 'Stok Keluar'
                             : 'Stock Out'}
                       </span>
                       <span aria-hidden="true"> · </span>
-                      <span>{tx.outletName || (isBn ? 'মেইন ওয়্যারহাউস' : 'Main Warehouse')}</span>
+                      <span>{tx.outletName || (isMs ? 'Gudang Utama' : 'Main Warehouse')}</span>
                     </p>
                   </div>
                   <div className="text-right shrink-0">
@@ -204,7 +203,7 @@ export function RecordsView({
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 pt-1">
                   <span className="font-mono tabular-nums">{formatRecordTime(tx)}</span>
                   <span>
-                    {isBn ? 'আপডেট করেছেন:' : 'By:'} {tx.performedByName}
+                    {isMs ? 'Oleh:' : 'By:'} {tx.performedByName}
                   </span>
                 </div>
                 {tx.note && <p className="text-xs text-slate-600">{tx.note}</p>}
@@ -212,21 +211,20 @@ export function RecordsView({
             ))}
           </div>
 
-          {/* Pure Desktop Table (lg+) */}
           <div className="hidden lg:block overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
-                  <th className="py-3 px-6">{isBn ? 'তারিখ ও সময়' : 'Date & Time'}</th>
-                  <th className="py-3 px-4">{isBn ? 'ধরন' : 'Type'}</th>
-                  <th className="py-3 px-4">{isBn ? 'পণ্য' : 'Item'}</th>
-                  <th className="py-3 px-4">{isBn ? 'আউটলেট' : 'Outlet / Source'}</th>
-                  <th className="py-3 px-4 text-right tabular-nums">{isBn ? 'পরিমাণ' : 'Qty'}</th>
+                  <th className="py-3 px-6">{isMs ? 'Tarikh & Masa' : 'Date & Time'}</th>
+                  <th className="py-3 px-4">{isMs ? 'Jenis' : 'Type'}</th>
+                  <th className="py-3 px-4">{isMs ? 'Item' : 'Item'}</th>
+                  <th className="py-3 px-4">{isMs ? 'Outlet / Sumber' : 'Outlet / Source'}</th>
+                  <th className="py-3 px-4 text-right tabular-nums">{isMs ? 'Kuantiti' : 'Qty'}</th>
                   <th className="py-3 px-4 text-right tabular-nums">
-                    {isBn ? 'স্টক পরিবর্তন' : 'Stock Change'}
+                    {isMs ? 'Perubahan Stok' : 'Stock Change'}
                   </th>
-                  <th className="py-3 px-4">{isBn ? 'আপডেট করেছেন' : 'Updated By'}</th>
-                  <th className="py-3 px-6">{isBn ? 'নোট' : 'Note'}</th>
+                  <th className="py-3 px-4">{isMs ? 'Dikemaskini Oleh' : 'Updated By'}</th>
+                  <th className="py-3 px-6">{isMs ? 'Nota' : 'Note'}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-sm">
@@ -241,16 +239,16 @@ export function RecordsView({
                       }`}
                     >
                       {tx.type === 'IN'
-                        ? isBn
-                          ? 'স্টক ইন'
+                        ? isMs
+                          ? 'Stok Masuk'
                           : 'Stock In'
-                        : isBn
-                          ? 'স্টক আউট'
+                        : isMs
+                          ? 'Stok Keluar'
                           : 'Stock Out'}
                     </td>
                     <td className="py-3 px-4 font-medium text-slate-900">{tx.productName}</td>
                     <td className="py-3 px-4 text-slate-700 whitespace-nowrap">
-                      {tx.outletName || (isBn ? 'মেইন ওয়্যারহাউস' : 'Main Warehouse')}
+                      {tx.outletName || (isMs ? 'Gudang Utama' : 'Main Warehouse')}
                     </td>
                     <td
                       className={`py-3 px-4 text-right font-mono tabular-nums font-semibold whitespace-nowrap ${

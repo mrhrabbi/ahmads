@@ -75,7 +75,7 @@ export function OutletStockOutView({
   onOrderSaved,
   onActiveOutletChange,
 }: OutletStockOutViewProps) {
-  const isBn = lang === 'bn';
+  const isMs = lang === 'ms';
   const todayKey = getTodayDateKey();
 
   const mode: 'create' | 'edit' | 'addon' = editingOrder
@@ -137,7 +137,6 @@ export function OutletStockOutView({
   const [search, setSearch] = useState('');
   const [showSelectedOnly, setShowSelectedOnly] = useState(false);
 
-  // Quantities map: productId -> numeric string
   const [qtyMap, setQtyMap] = useState<Record<string, string>>(() => {
     if (editingOrder) {
       const init: Record<string, string> = {};
@@ -154,7 +153,6 @@ export function OutletStockOutView({
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Sync outlet selection when activeOutlets loads or focusedOutletId changes
   useEffect(() => {
     if (targetOrder) {
       setSelectedOutletId(targetOrder.outletId);
@@ -185,15 +183,15 @@ export function OutletStockOutView({
     if (selectedOutlet) {
       const taskLabel =
         mode === 'edit'
-          ? isBn
-            ? 'অর্ডার এডিট'
+          ? isMs
+            ? 'Kemaskini Pesanan'
             : 'Editing Order'
           : mode === 'addon'
-            ? isBn
-              ? 'Add-on ডেলিভারি'
+            ? isMs
+              ? 'Penghantaran Add-on'
               : 'Add-on Delivery'
-            : isBn
-              ? 'স্টক আউট ডেলিভারি'
+            : isMs
+              ? 'Penghantaran Stok Keluar'
               : 'Stock Out Delivery';
       onActiveOutletChange({
         outletId: selectedOutlet.id,
@@ -203,7 +201,7 @@ export function OutletStockOutView({
     } else {
       onActiveOutletChange(null);
     }
-  }, [selectedOutlet, mode, isBn, onActiveOutletChange]);
+  }, [selectedOutlet, mode, isMs, onActiveOutletChange]);
 
   useEffect(() => {
     return () => {
@@ -224,7 +222,6 @@ export function OutletStockOutView({
     );
   }, [assignableUsers, assignedEmail, user]);
 
-  // Existing quantities in targetOrder (used for Edit limit math & Add-on context)
   const existingOrderQtyMap = useMemo(() => {
     const map = new Map<string, number>();
     if (!targetOrder) return map;
@@ -305,7 +302,6 @@ export function OutletStockOutView({
     setProductQty(product.id, next === 0 ? '' : String(next));
   };
 
-  // Group filtered products by Category
   const groupedSections = useMemo(() => {
     const q = search.trim().toLowerCase();
     const filtered = products.filter((p) => {
@@ -347,7 +343,6 @@ export function OutletStockOutView({
     return result;
   }, [products, selectedCategoryId, search, showSelectedOnly, qtyMap]);
 
-  // Selection totals and stock validation
   const { selectedEntries, totalSelectedQty, shortageItem } = useMemo(() => {
     const entries: Array<{ product: Product; qty: number }> = [];
     let total = 0;
@@ -369,13 +364,13 @@ export function OutletStockOutView({
   const handleConfirm = async () => {
     setErrorMsg(null);
     if (!selectedOutlet) {
-      setErrorMsg(isBn ? 'অনুগ্রহ করে একটি আউটলেট নির্বাচন করুন।' : 'Please select an outlet.');
+      setErrorMsg(isMs ? 'Sila pilih outlet.' : 'Please select an outlet.');
       return;
     }
     if (selectedEntries.length === 0) {
       setErrorMsg(
-        isBn
-          ? 'ডেলিভারির জন্য অন্তত একটি পণ্যের পরিমাণ ১ বা তার বেশি দিন।'
+        isMs
+          ? 'Pilih sekurang-kurangnya satu item dengan kuantiti lebih daripada 0.'
           : 'Select at least one stock item with quantity greater than 0.',
       );
       return;
@@ -383,8 +378,8 @@ export function OutletStockOutView({
     if (shortageItem) {
       const maxAllowed = getMaxAllowedQty(shortageItem);
       setErrorMsg(
-        isBn
-          ? `${shortageItem.name}: সর্বোচ্চ ${maxAllowed} ${shortageItem.unit} দেওয়া যাবে।`
+        isMs
+          ? `${shortageItem.name}: kuantiti melebihi had tersedia (${maxAllowed} ${shortageItem.unit}).`
           : `${shortageItem.name}: quantity exceeds available limit (${maxAllowed} ${shortageItem.unit}).`,
       );
       return;
@@ -418,8 +413,8 @@ export function OutletStockOutView({
         });
 
         onOrderSaved(
-          isBn
-            ? `${editingOrder.outletName} (${editingOrder.orderNo}) অর্ডার আপডেট হয়েছে এবং স্টক সমন্বয় করা হয়েছে।`
+          isMs
+            ? `Pesanan ${editingOrder.orderNo} untuk ${editingOrder.outletName} dikemas kini dan stok dilaraskan.`
             : `Updated order ${editingOrder.orderNo} for ${editingOrder.outletName} and adjusted stock.`,
           editingOrder.id,
         );
@@ -435,8 +430,8 @@ export function OutletStockOutView({
         });
 
         onOrderSaved(
-          isBn
-            ? `${addOnOrder.outletName} (${addOnOrder.orderNo}) অর্ডারে +${totalSelectedQty}টি পণ্য Add-on হয়েছে এবং স্টক থেকে মাইনাস হয়েছে।`
+          isMs
+            ? `Ditambah +${totalSelectedQty} unit ke ${addOnOrder.outletName} (${addOnOrder.orderNo}) dan ditolak daripada stok.`
             : `Added +${totalSelectedQty} units onto ${addOnOrder.outletName} (${addOnOrder.orderNo}) and deducted stock.`,
           addOnOrder.id,
         );
@@ -458,8 +453,8 @@ export function OutletStockOutView({
         });
 
         onOrderSaved(
-          isBn
-            ? `${selectedOutlet.name} (${result.orderNo}) ডেলিভারি তৈরি হয়েছে (${selectedEntries.length}টি পণ্য, মোট ${totalSelectedQty}) ও স্টক থেকে মাইনাস হয়েছে।`
+          isMs
+            ? `Penghantaran ${selectedOutlet.name} (${result.orderNo}) disahkan: ${selectedEntries.length} item (${totalSelectedQty} jumlah) ditolak daripada stok.`
             : `Confirmed ${selectedOutlet.name} delivery (${result.orderNo}): ${selectedEntries.length} items (${totalSelectedQty} total) deducted from stock.`,
           result.orderId,
         );
@@ -473,7 +468,6 @@ export function OutletStockOutView({
 
   return (
     <div className="space-y-4 sm:space-y-5 pb-20 lg:pb-6">
-      {/* Top Bar */}
       <section className="bg-white border border-slate-200 rounded-xl px-4 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-start sm:items-center gap-3">
           <button
@@ -482,45 +476,44 @@ export function OutletStockOutView({
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg whitespace-nowrap shrink-0"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            <span>{isBn ? 'হোম পেজ' : 'Home'}</span>
+            <span>{isMs ? 'Kembali' : 'Back'}</span>
           </button>
           <div>
             <h1 className="text-base sm:text-lg font-semibold text-slate-900">
               {mode === 'edit' && editingOrder
-                ? isBn
-                  ? `অর্ডার এডিট — ${editingOrder.outletName} (${editingOrder.orderNo})`
+                ? isMs
+                  ? `Ubah Pesanan — ${editingOrder.outletName} (${editingOrder.orderNo})`
                   : `Edit Order — ${editingOrder.outletName} (${editingOrder.orderNo})`
                 : mode === 'addon' && addOnOrder
-                  ? isBn
-                    ? `পণ্য Add-On — ${addOnOrder.outletName} (${addOnOrder.orderNo})`
+                  ? isMs
+                    ? `Tambah Item — ${addOnOrder.outletName} (${addOnOrder.orderNo})`
                     : `Add-On Items — ${addOnOrder.outletName} (${addOnOrder.orderNo})`
-                  : isBn
-                    ? 'আউটলেট সিলেক্ট ও স্টক আউট'
+                  : isMs
+                    ? 'Stok Keluar Outlet — Pilih Item Mengikut Kategori'
                     : 'Outlet Stock Out — Select Items by Category'}
             </h1>
             <p className="text-xs text-slate-500 mt-0.5">
               {mode === 'edit'
-                ? isBn
-                  ? 'পরিমাণ পরিবর্তন বা রিমুভ করলে মূল স্টক স্বয়ংক্রিয়ভাবে সমন্বয় হবে।'
+                ? isMs
+                  ? 'Ubah kuantiti atau petugas—stok gudang akan dilaraskan secara automatik apabila disimpan.'
                   : 'Edit item quantities or assignee—warehouse stock adjusts automatically on save.'
                 : mode === 'addon'
-                  ? isBn
-                    ? 'বিদ্যমান অর্ডারে নতুন পণ্য বা বাড়তি পরিমাণ Add-on করুন।'
+                  ? isMs
+                    ? 'Pilih item dan kuantiti tambahan untuk ditambah ke pesanan ini.'
                     : 'Select additional items and quantities to add onto this delivery order.'
-                  : isBn
-                    ? 'আউটলেট ও ইউজার সিলেক্ট করে ক্যাটাগরি অনুযায়ী পণ্য বাছাই করুন এবং OK চাপুন।'
+                  : isMs
+                    ? 'Pilih outlet, tugaskan pengguna, pilih kuantiti mengikut kategori, dan tekan OK.'
                     : 'Select an outlet, assign a user, pick quantities category-wise, then press OK.'}
             </p>
           </div>
         </div>
       </section>
 
-      {/* Step 1: Outlet Selection & User Assignment */}
       {activeOutlets.length === 0 ? (
         <section className="bg-white border border-slate-200 rounded-xl py-12 px-4 text-center space-y-3">
           <Store className="w-8 h-8 text-slate-300 mx-auto" />
           <p className="text-sm text-slate-600">
-            {isBn ? 'এখনো কোনো আউটলেট যোগ করা হয়নি।' : 'No outlets added yet.'}
+            {isMs ? 'Tiada outlet ditambah lagi.' : 'No outlets added yet.'}
           </p>
           {isSuperAdmin && (
             <button
@@ -529,16 +522,15 @@ export function OutletStockOutView({
               className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg"
             >
               <Plus className="w-4 h-4" />
-              <span>{isBn ? 'আউটলেট যোগ করুন' : 'Add Outlet'}</span>
+              <span>{isMs ? 'Tambah Outlet' : 'Add Outlet'}</span>
             </button>
           )}
         </section>
       ) : (
         <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 space-y-4">
-          {/* Outlet Chips Selector */}
           <div>
             <p className="text-xs font-semibold text-slate-700 mb-2">
-              {isBn ? '১. আউটলেট নির্বাচন করুন' : '1. Select Outlet'}
+              {isMs ? '1. Pilih Outlet' : '1. Select Outlet'}
             </p>
             <div className="flex flex-wrap gap-2">
               {activeOutlets.map((o) => {
@@ -563,7 +555,6 @@ export function OutletStockOutView({
             </div>
           </div>
 
-          {/* Assign User + Date + Note */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2 border-t border-slate-100">
             <div>
               <label
@@ -571,7 +562,7 @@ export function OutletStockOutView({
                 className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 mb-1.5"
               >
                 <UserCheck className="w-3.5 h-3.5 text-blue-700" />
-                <span>{isBn ? 'ইউজার অ্যাসাইন (Assign User)' : 'Assign User'}</span>
+                <span>{isMs ? 'Tugaskan Pengguna' : 'Assign User'}</span>
               </label>
               <select
                 id="assign-user-select"
@@ -593,7 +584,7 @@ export function OutletStockOutView({
                 htmlFor="order-date-input"
                 className="block text-xs font-semibold text-slate-700 mb-1.5"
               >
-                {isBn ? 'ডেলিভারি তারিখ' : 'Delivery Date'}
+                {isMs ? 'Tarikh Penghantaran' : 'Delivery Date'}
               </label>
               <input
                 id="order-date-input"
@@ -610,7 +601,7 @@ export function OutletStockOutView({
                 htmlFor="order-note-input"
                 className="block text-xs font-semibold text-slate-700 mb-1.5"
               >
-                {isBn ? 'নোট (ঐচ্ছিক)' : 'Delivery Note (Optional)'}
+                {isMs ? 'Nota Penghantaran (Pilihan)' : 'Delivery Note (Optional)'}
               </label>
               <input
                 id="order-note-input"
@@ -619,7 +610,7 @@ export function OutletStockOutView({
                 maxLength={BLUEPRINT_LIMITS.txNoteMax}
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
-                placeholder={isBn ? 'গাড়ি বা ডেলিভারি নোট...' : 'Van / driver / remarks...'}
+                placeholder={isMs ? 'Van / pemandu / catatan...' : 'Van / driver / remarks...'}
                 className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-600 disabled:bg-slate-50"
               />
             </div>
@@ -627,20 +618,19 @@ export function OutletStockOutView({
         </section>
       )}
 
-      {/* Step 2: Category-Wise Stock Selection */}
       {selectedOutlet && (
         <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
           <div className="px-4 sm:px-6 py-4 border-b border-slate-200 space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h2 className="text-sm sm:text-base font-semibold text-slate-900">
-                  {isBn
-                    ? `২. ${selectedOutlet.name} — ক্যাটাগরি অনুযায়ী স্টক সিলেক্ট করুন`
+                  {isMs
+                    ? `2. ${selectedOutlet.name} — Pilih Stok Mengikut Kategori`
                     : `2. ${selectedOutlet.name} — Select Stock by Category`}
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  {isBn
-                    ? 'প্রয়োজনীয় পণ্যের পরিমাণ দিন বা +/- বাটনে চাপুন।'
+                  {isMs
+                    ? 'Tetapkan kuantiti untuk item dihantar; stok ditolak secara automatik apabila anda menekan OK.'
                     : 'Set quantities for items to deliver; stock deducts automatically when you click OK.'}
                 </p>
               </div>
@@ -652,7 +642,7 @@ export function OutletStockOutView({
                     type="text"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder={isBn ? 'SKU বা নাম খুঁজুন...' : 'Search SKU or item...'}
+                    placeholder={isMs ? 'Cari SKU atau item...' : 'Search SKU or item...'}
                     className="w-full pl-9 pr-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
                   />
                 </div>
@@ -666,12 +656,11 @@ export function OutletStockOutView({
                       : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
                   }`}
                 >
-                  {isBn ? 'নির্বাচিত' : 'Selected'} ({selectedEntries.length})
+                  {isMs ? 'Dipilih' : 'Selected'} ({selectedEntries.length})
                 </button>
               </div>
             </div>
 
-            {/* Category Filter Tabs */}
             {categoryList.length > 0 && (
               <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
                 <button
@@ -683,7 +672,7 @@ export function OutletStockOutView({
                       : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                   }`}
                 >
-                  {isBn ? 'সব ক্যাটাগরি' : 'All Categories'} ({products.length})
+                  {isMs ? 'Semua Kategori' : 'All Categories'} ({products.length})
                 </button>
                 {categoryList.map((c) => (
                   <button
@@ -706,41 +695,39 @@ export function OutletStockOutView({
           {products.length === 0 ? (
             <div className="py-10 px-4 text-center space-y-3">
               <p className="text-sm text-slate-500">
-                {isBn ? 'স্টকে এখনো কোনো পণ্য নেই।' : 'No stock items in warehouse yet.'}
+                {isMs ? 'Tiada item stok dalam gudang lagi.' : 'No stock items in warehouse yet.'}
               </p>
               <button
                 type="button"
                 onClick={onOpenAddStockItem}
                 className="px-4 py-2 text-xs font-medium text-white bg-blue-700 rounded-lg"
               >
-                {isBn ? '+ নতুন পণ্য যোগ করুন' : '+ Add Stock Item'}
+                {isMs ? '+ Tambah Item Stok' : '+ Add Stock Item'}
               </button>
             </div>
           ) : groupedSections.length === 0 ? (
             <div className="py-10 px-4 text-center text-sm text-slate-500">
               {showSelectedOnly
-                ? isBn
-                  ? 'এখনো কোনো পণ্য সিলেক্ট করা হয়নি।'
+                ? isMs
+                  ? 'Tiada item dipilih lagi.'
                   : 'No items selected yet.'
-                : isBn
-                  ? 'এই সার্চ বা ক্যাটাগরিতে কোনো পণ্য পাওয়া যায়নি।'
+                : isMs
+                  ? 'Tiada item stok sepadan dengan kategori atau carian ini.'
                   : 'No stock items match this category or search.'}
             </div>
           ) : (
             <div className="divide-y divide-slate-200">
               {groupedSections.map((group) => (
                 <div key={group.categoryId}>
-                  {/* Category Section Header */}
                   <div className="px-4 sm:px-6 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
                     <span className="text-xs font-bold tracking-wide text-slate-800 uppercase">
                       {group.categoryName}
                     </span>
                     <span className="text-xs font-mono text-slate-500 tabular-nums">
-                      {group.items.length} {isBn ? 'টি আইটেম' : 'items'}
+                      {group.items.length} item
                     </span>
                   </div>
 
-                  {/* Mobile Rows (< lg) */}
                   <div className="divide-y divide-slate-100 lg:hidden">
                     {group.items.map((p) => {
                       const valStr = qtyMap[p.id] ?? '';
@@ -767,13 +754,13 @@ export function OutletStockOutView({
                                 maxAllowed <= 0 ? 'text-red-600 font-semibold' : 'text-slate-600'
                               }`}
                             >
-                              {isBn ? 'মজুদ:' : 'Stock:'}{' '}
+                              {isMs ? 'Stok:' : 'Stock:'}{' '}
                               {p.currentStock <= 0 && mode !== 'edit'
-                                ? 'NO STOCK'
+                                ? 'TIADA STOK'
                                 : `${p.currentStock} ${p.unit}`}
                               {mode === 'addon' && existingInOrder > 0 && (
                                 <span className="text-blue-700 ml-2">
-                                  ({isBn ? 'অর্ডারে:' : 'In order:'} {existingInOrder})
+                                  ({isMs ? 'Dalam pesanan:' : 'In order:'} {existingInOrder})
                                 </span>
                               )}
                             </p>
@@ -822,28 +809,27 @@ export function OutletStockOutView({
                     })}
                   </div>
 
-                  {/* Desktop Table (lg+) */}
                   <div className="hidden lg:block overflow-x-auto">
                     <table className="w-full text-left border-collapse">
                       <thead>
                         <tr className="border-b border-slate-200 bg-white text-xs font-medium text-slate-500">
                           <th className="py-2.5 px-6 w-32">SKU</th>
-                          <th className="py-2.5 px-4">{isBn ? 'পণ্যের নাম' : 'Item Name'}</th>
+                          <th className="py-2.5 px-4">{isMs ? 'Nama Item' : 'Item Name'}</th>
                           <th className="py-2.5 px-4 text-right tabular-nums w-40">
-                            {isBn ? 'বর্তমান স্টক' : 'Available Stock'}
+                            {isMs ? 'Stok Tersedia' : 'Available Stock'}
                           </th>
                           {mode === 'addon' && (
                             <th className="py-2.5 px-4 text-right tabular-nums w-36">
-                              {isBn ? 'বর্তমান অর্ডারে' : 'In Order'}
+                              {isMs ? 'Dalam Pesanan' : 'In Order'}
                             </th>
                           )}
                           <th className="py-2.5 px-6 text-right w-56">
                             {mode === 'addon'
-                              ? isBn
-                                ? 'Add-On পরিমাণ'
+                              ? isMs
+                                ? 'Kuantiti Tambahan'
                                 : 'Add-On Qty'
-                              : isBn
-                                ? 'ডেলিভারি পরিমাণ'
+                              : isMs
+                                ? 'Kuantiti Penghantaran'
                                 : 'Delivery Qty'}
                           </th>
                         </tr>
@@ -874,7 +860,7 @@ export function OutletStockOutView({
                                 }`}
                               >
                                 {p.currentStock <= 0 && mode !== 'edit'
-                                  ? 'NO STOCK'
+                                  ? 'TIADA STOK'
                                   : `${p.currentStock.toLocaleString()} ${p.unit}`}
                               </td>
                               {mode === 'addon' && (
@@ -936,7 +922,6 @@ export function OutletStockOutView({
             </div>
           )}
 
-          {/* Confirmation Footer */}
           <div className="px-4 sm:px-6 py-4 bg-slate-50 border-t border-slate-200 space-y-3">
             {errorMsg && (
               <p className="text-xs text-red-700 bg-red-50 border border-red-200 px-3 py-2 rounded-lg">
@@ -949,12 +934,12 @@ export function OutletStockOutView({
                 <p className="font-semibold text-slate-900">
                   {selectedOutlet.name} ·{' '}
                   <span className="font-mono tabular-nums">
-                    {selectedEntries.length} {isBn ? 'টি পণ্য' : 'items'} · {totalSelectedQty}{' '}
-                    {isBn ? 'ইউনিট' : 'total'}
+                    {selectedEntries.length} item · {totalSelectedQty}{' '}
+                    {isMs ? 'jumlah' : 'total'}
                   </span>
                 </p>
                 <p className="text-slate-500">
-                  {isBn ? 'দায়িত্বপ্রাপ্ত ইউজার:' : 'Assigned:'} {selectedAssignee.name} (
+                  {isMs ? 'Petugas:' : 'Assigned:'} {selectedAssignee.name} (
                   {formatDisplayLoginId(selectedAssignee.email)})
                 </p>
               </div>
@@ -965,7 +950,7 @@ export function OutletStockOutView({
                   onClick={onBackToHome}
                   className="px-4 py-2.5 min-h-[42px] text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 rounded-lg whitespace-nowrap"
                 >
-                  {isBn ? 'বাতিল' : 'Cancel'}
+                  {isMs ? 'Batal' : 'Cancel'}
                 </button>
                 <button
                   type="button"
@@ -976,19 +961,19 @@ export function OutletStockOutView({
                   <Check className="w-4 h-4" />
                   <span>
                     {submitting
-                      ? isBn
-                        ? 'সেভ হচ্ছে...'
+                      ? isMs
+                        ? 'Menyimpan...'
                         : 'Saving...'
                       : mode === 'edit'
-                        ? isBn
-                          ? 'OK — পরিবর্তন সেভ করুন'
+                        ? isMs
+                          ? 'OK — Simpan Perubahan'
                           : 'OK — Save Changes'
                         : mode === 'addon'
-                          ? isBn
-                            ? 'OK — Add-On কনফার্ম করুন'
+                          ? isMs
+                            ? 'OK — Sahkan Add-On'
                             : 'OK — Confirm Add-On'
-                          : isBn
-                            ? 'OK — ডেলিভারি কনফার্ম করুন'
+                          : isMs
+                            ? 'OK — Sahkan Penghantaran'
                             : 'OK — Confirm Delivery'}
                   </span>
                 </button>

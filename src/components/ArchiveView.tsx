@@ -42,7 +42,7 @@ export function ArchiveView({
   transactions,
   onBack,
 }: ArchiveViewProps) {
-  const isBn = lang === 'bn';
+  const isMs = lang === 'ms';
   const todayKey = getTodayDateKey();
 
   const [selectedDate, setSelectedDate] = useState<string>('');
@@ -67,7 +67,6 @@ export function ArchiveView({
     return map;
   }, [deliveryOrderItems]);
 
-  // All available dates across orders + OUT transactions (sorted newest first)
   const availableDates = useMemo(() => {
     const set = new Set<string>();
     for (const o of deliveryOrders) {
@@ -86,7 +85,6 @@ export function ArchiveView({
     return true;
   };
 
-  // Build unified normalized archive rows from DeliveryOrders + standalone OUT transactions
   const archiveRows = useMemo<ArchiveReportRow[]>(() => {
     const q = search.trim().toLowerCase();
     const list: ArchiveReportRow[] = [];
@@ -165,7 +163,6 @@ export function ArchiveView({
     });
   }, [deliveryOrders, orderItemsByOrderId, selectedDate, fromDate, toDate, outletFilter, search]);
 
-  // Group archiveRows date-wise for clean browsing & per-date download
   const groupedByDate = useMemo(() => {
     const map = new Map<string, ArchiveReportRow[]>();
     for (const row of archiveRows) {
@@ -196,7 +193,7 @@ export function ArchiveView({
 
     try {
       const payload = {
-        title: isBn ? 'আর্কাইভ ডেলিভারি রিপোর্ট' : 'ARCHIVE DELIVERY REPORT',
+        title: isMs ? 'LAPORAN ARKIB PENGHANTARAN' : 'ARCHIVE DELIVERY REPORT',
         subtitle: `${dateLabel} · ${outletLabel}`,
         rows: archiveRows,
         fileNameBase: `Ahmads-Archive-${dateLabel}-${outletLabel}`,
@@ -220,8 +217,8 @@ export function ArchiveView({
     setBusyKey(`${dateKey}_${kind}`);
     try {
       const payload = {
-        title: isBn ? 'দৈনিক আর্কাইভ রিপোর্ট' : 'DAILY ARCHIVE REPORT',
-        subtitle: `${dateKey} · ${rows.length} items`,
+        title: isMs ? 'LAPORAN ARKIB HARIAN' : 'DAILY ARCHIVE REPORT',
+        subtitle: `${dateKey} · ${rows.length} item`,
         rows,
         fileNameBase: `Ahmads-Archive-${dateKey}`,
         lang,
@@ -254,16 +251,16 @@ export function ArchiveView({
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg whitespace-nowrap shrink-0"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            <span>{isBn ? 'হোম পেজ' : 'Outlets'}</span>
+            <span>{isMs ? 'Menu Utama' : 'Back'}</span>
           </button>
           <div>
             <h1 className="text-base sm:text-lg font-semibold text-slate-900 flex items-center gap-2">
               <Archive className="w-4 h-4 text-slate-700" />
-              <span>{isBn ? 'পুরাতন আর্কাইভ (তারিখ অনুযায়ী)' : 'Old Archive — Date-Wise Items'}</span>
+              <span>{isMs ? 'Arkib Lama — Item Mengikut Tarikh' : 'Old Archive — Date-Wise Items'}</span>
             </h1>
             <p className="text-xs text-slate-500 mt-0.5">
-              {isBn
-                ? 'যেকোনো পুরাতন তারিখের ডেলিভারি আইটেম দেখুন এবং PDF / Image / Print হিসেবে ডাউনলোড করুন।'
+              {isMs
+                ? 'Semak item dan pesanan terdahulu mengikut tarikh serta muat turun PDF, Imej PNG, atau Cetak A4.'
                 : 'Browse historical date-wise items and orders, and download as PDF, PNG Image, or Print A4.'}
             </p>
           </div>
@@ -275,7 +272,7 @@ export function ArchiveView({
             disabled={archiveRows.length === 0 || busyKey !== null}
             onClick={() =>
               handlePrintArchive(
-                isBn ? 'আর্কাইভ ডেলিভারি রিপোর্ট' : 'ARCHIVE DELIVERY REPORT',
+                isMs ? 'LAPORAN ARKIB PENGHANTARAN' : 'ARCHIVE DELIVERY REPORT',
                 selectedDate || `${fromDate || 'All'} – ${toDate || 'Latest'}`,
                 archiveRows,
               )
@@ -283,7 +280,7 @@ export function ArchiveView({
             className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-800 bg-slate-100 hover:bg-slate-200 disabled:opacity-45 rounded-lg whitespace-nowrap"
           >
             <Printer className="w-3.5 h-3.5" />
-            <span>{isBn ? 'প্রিন্ট A4' : 'Print A4'}</span>
+            <span>{isMs ? 'Cetak A4' : 'Print A4'}</span>
           </button>
 
           <button
@@ -293,7 +290,7 @@ export function ArchiveView({
             className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-800 bg-slate-100 hover:bg-slate-200 disabled:opacity-45 rounded-lg whitespace-nowrap"
           >
             <ImageDown className="w-3.5 h-3.5" />
-            <span>{busyKey === 'all_image' ? '...' : isBn ? 'ইমেজ সেভ' : 'Download Image'}</span>
+            <span>{busyKey === 'all_image' ? '...' : isMs ? 'Muat Turun Imej' : 'Download Image'}</span>
           </button>
 
           <button
@@ -303,7 +300,7 @@ export function ArchiveView({
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-45 rounded-lg whitespace-nowrap"
           >
             <FileDown className="w-3.5 h-3.5" />
-            <span>{busyKey === 'all_pdf' ? '...' : isBn ? 'PDF ডাউনলোড' : 'Download PDF'}</span>
+            <span>{busyKey === 'all_pdf' ? '...' : isMs ? 'Muat Turun PDF' : 'Download PDF'}</span>
           </button>
         </div>
       </section>
@@ -313,7 +310,7 @@ export function ArchiveView({
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           <div>
             <label className="block text-[11px] font-medium text-slate-500 mb-1">
-              {isBn ? 'নির্দিষ্ট তারিখ' : 'Exact Date'}
+              {isMs ? 'Tarikh Tepat' : 'Exact Date'}
             </label>
             <input
               type="date"
@@ -331,7 +328,7 @@ export function ArchiveView({
 
           <div>
             <label className="block text-[11px] font-medium text-slate-500 mb-1">
-              {isBn ? 'শুরুর তারিখ' : 'From Date'}
+              {isMs ? 'Dari Tarikh' : 'From Date'}
             </label>
             <input
               type="date"
@@ -346,7 +343,7 @@ export function ArchiveView({
 
           <div>
             <label className="block text-[11px] font-medium text-slate-500 mb-1">
-              {isBn ? 'শেষ তারিখ' : 'To Date'}
+              {isMs ? 'Hingga Tarikh' : 'To Date'}
             </label>
             <input
               type="date"
@@ -360,15 +357,13 @@ export function ArchiveView({
           </div>
 
           <div>
-            <label className="block text-[11px] font-medium text-slate-500 mb-1">
-              {isBn ? 'আউটলেট' : 'Outlet'}
-            </label>
+            <label className="block text-[11px] font-medium text-slate-500 mb-1">Outlet</label>
             <select
               value={outletFilter}
               onChange={(e) => setOutletFilter(e.target.value)}
               className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
             >
-              <option value="all">{isBn ? 'সব আউটলেট' : 'All Outlets'}</option>
+              <option value="all">{isMs ? 'Semua Outlet' : 'All Outlets'}</option>
               {outlets.map((o) => (
                 <option key={o.id} value={o.id}>
                   {o.name}
@@ -379,7 +374,7 @@ export function ArchiveView({
 
           <div>
             <label className="block text-[11px] font-medium text-slate-500 mb-1">
-              {isBn ? 'খুঁজুন' : 'Search'}
+              {isMs ? 'Cari' : 'Search'}
             </label>
             <div className="relative">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
@@ -387,7 +382,7 @@ export function ArchiveView({
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder={isBn ? 'পণ্য, SKU বা অর্ডার...' : 'Item, SKU, order...'}
+                placeholder={isMs ? 'Item, SKU, pesanan...' : 'Item, SKU, order...'}
                 className="w-full pl-8 pr-2.5 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
               />
             </div>
@@ -410,7 +405,7 @@ export function ArchiveView({
                   : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
               }`}
             >
-              {isBn ? 'সব তারিখ' : 'All Dates'} ({availableDates.length})
+              {isMs ? 'Semua Tarikh' : 'All Dates'} ({availableDates.length})
             </button>
             {availableDates.slice(0, 14).map((d) => (
               <button
@@ -427,7 +422,7 @@ export function ArchiveView({
                     : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                 }`}
               >
-                {d === todayKey ? `${d} (Today)` : d}
+                {d === todayKey ? `${d} (${isMs ? 'Hari Ini' : 'Today'})` : d}
               </button>
             ))}
           </div>
@@ -435,15 +430,15 @@ export function ArchiveView({
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs text-slate-600">
           <span>
-            {isBn ? 'মোট তারিখ:' : 'Dates:'}{' '}
+            {isMs ? 'Tarikh:' : 'Dates:'}{' '}
             <strong className="font-mono text-slate-900">{groupedByDate.length}</strong> ·{' '}
-            {isBn ? 'অর্ডার:' : 'Orders:'}{' '}
+            {isMs ? 'Pesanan:' : 'Orders:'}{' '}
             <strong className="font-mono text-slate-900">{filteredOrders.length}</strong> ·{' '}
-            {isBn ? 'আইটেম লাইন:' : 'Item Lines:'}{' '}
+            {isMs ? 'Baris Item:' : 'Item Lines:'}{' '}
             <strong className="font-mono text-slate-900">{archiveRows.length}</strong>
           </span>
           <span className="font-mono tabular-nums font-bold text-blue-700">
-            {isBn ? 'মোট পরিমাণ:' : 'Total Qty:'} {totalUnits.toLocaleString()}
+            {isMs ? 'Jumlah Kuantiti:' : 'Total Qty:'} {totalUnits.toLocaleString()}
           </span>
         </div>
       </section>
@@ -451,8 +446,8 @@ export function ArchiveView({
       {/* Date-Wise Archive Sections */}
       {groupedByDate.length === 0 ? (
         <section className="no-print bg-white border border-slate-200 rounded-xl py-12 px-4 text-center text-sm text-slate-500">
-          {isBn
-            ? 'নির্বাচিত ফিল্টারে আর্কাইভে কোনো ডেলিভারি রেকর্ড পাওয়া যায়নি।'
+          {isMs
+            ? 'Tiada rekod arkib sepadan dengan penapis anda.'
             : 'No archived delivery records match your filters.'}
         </section>
       ) : (
@@ -471,8 +466,7 @@ export function ArchiveView({
                     <Calendar className="w-4 h-4 text-blue-700 shrink-0" />
                     <h2 className="text-sm font-bold font-mono text-slate-900">{dateKey}</h2>
                     <span className="text-xs text-slate-500">
-                      · {rows.length} {isBn ? 'টি আইটেম' : 'items'} · {dateTotal.toLocaleString()}{' '}
-                      {isBn ? 'মোট' : 'qty'}
+                      · {rows.length} item · {dateTotal.toLocaleString()} qty
                     </span>
                   </div>
 
@@ -482,7 +476,7 @@ export function ArchiveView({
                       disabled={busyKey !== null}
                       onClick={() =>
                         handlePrintArchive(
-                          isBn ? 'দৈনিক আর্কাইভ রিপোর্ট' : 'DAILY ARCHIVE REPORT',
+                          isMs ? 'LAPORAN ARKIB HARIAN' : 'DAILY ARCHIVE REPORT',
                           dateKey,
                           rows,
                         )
@@ -490,7 +484,7 @@ export function ArchiveView({
                       className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 rounded-lg"
                     >
                       <Printer className="w-3.5 h-3.5" />
-                      <span>{isBn ? 'প্রিন্ট' : 'Print'}</span>
+                      <span>{isMs ? 'Cetak' : 'Print'}</span>
                     </button>
                     <button
                       type="button"
@@ -502,8 +496,8 @@ export function ArchiveView({
                       <span>
                         {busyKey === `${dateKey}_image`
                           ? '...'
-                          : isBn
-                            ? 'ইমেজ'
+                          : isMs
+                            ? 'Imej'
                             : 'Image'}
                       </span>
                     </button>
@@ -514,18 +508,15 @@ export function ArchiveView({
                       className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg"
                     >
                       <FileDown className="w-3.5 h-3.5" />
-                      <span>
-                        {busyKey === `${dateKey}_pdf` ? '...' : isBn ? 'PDF' : 'PDF'}
-                      </span>
+                      <span>{busyKey === `${dateKey}_pdf` ? '...' : 'PDF'}</span>
                     </button>
                   </div>
                 </div>
 
-                {/* Orders on this date (Quick Individual Order PDF/PNG) */}
                 {ordersOnDate.length > 0 && (
                   <div className="px-4 sm:px-6 py-2.5 bg-white border-b border-slate-100 flex flex-wrap items-center gap-2">
                     <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-                      {isBn ? 'অর্ডারসমূহ:' : 'Orders:'}
+                      {isMs ? 'Pesanan:' : 'Orders:'}
                     </span>
                     {ordersOnDate.map((ord) => {
                       const items = orderItemsByOrderId.get(ord.id) || [];
@@ -561,17 +552,16 @@ export function ArchiveView({
                   </div>
                 )}
 
-                {/* Date Items Table (Desktop) */}
                 <div className="hidden lg:block overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead>
                       <tr className="border-b border-slate-200 bg-white text-[11px] font-semibold text-slate-500 uppercase">
-                        <th className="py-2.5 px-6">{isBn ? 'আউটলেট' : 'Outlet'}</th>
+                        <th className="py-2.5 px-6">Outlet</th>
                         <th className="py-2.5 px-4">SKU</th>
-                        <th className="py-2.5 px-4">{isBn ? 'পণ্যের নাম' : 'Item Name'}</th>
-                        <th className="py-2.5 px-4">{isBn ? 'ক্যাটাগরি' : 'Category'}</th>
-                        <th className="py-2.5 px-4">{isBn ? 'ইউজার' : 'User'}</th>
-                        <th className="py-2.5 px-6 text-right">{isBn ? 'পরিমাণ' : 'Qty'}</th>
+                        <th className="py-2.5 px-4">{isMs ? 'Nama Item' : 'Item Name'}</th>
+                        <th className="py-2.5 px-4">{isMs ? 'Kategori' : 'Category'}</th>
+                        <th className="py-2.5 px-4">{isMs ? 'Pengguna' : 'User'}</th>
+                        <th className="py-2.5 px-6 text-right">{isMs ? 'Kuantiti' : 'Qty'}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 text-xs">
@@ -601,7 +591,6 @@ export function ArchiveView({
                   </table>
                 </div>
 
-                {/* Mobile Rows */}
                 <div className="divide-y divide-slate-100 lg:hidden">
                   {rows.map((r, idx) => (
                     <div
@@ -631,7 +620,6 @@ export function ArchiveView({
         </div>
       )}
 
-      {/* Printable A4 Archive Sheet */}
       {printReportData && (
         <section className="print-only bg-white text-slate-900 p-4 max-w-[210mm] mx-auto">
           <div className="flex items-center justify-between border-b-2 border-slate-300 pb-3 mb-4">
@@ -649,12 +637,12 @@ export function ArchiveView({
           <table className="w-full border-collapse border border-slate-300 text-xs">
             <thead>
               <tr className="bg-slate-900 text-white text-left">
-                <th className="py-2 px-2.5">{isBn ? 'তারিখ' : 'Date'}</th>
-                <th className="py-2 px-2.5">{isBn ? 'আউটলেট' : 'Outlet'}</th>
+                <th className="py-2 px-2.5">{isMs ? 'Tarikh' : 'Date'}</th>
+                <th className="py-2 px-2.5">Outlet</th>
                 <th className="py-2 px-2.5">SKU</th>
-                <th className="py-2 px-2.5">{isBn ? 'পণ্য' : 'Item'}</th>
-                <th className="py-2 px-2.5">{isBn ? 'ইউজার' : 'User'}</th>
-                <th className="py-2 px-2.5 text-right">{isBn ? 'পরিমাণ' : 'Qty'}</th>
+                <th className="py-2 px-2.5">{isMs ? 'Item' : 'Item'}</th>
+                <th className="py-2 px-2.5">{isMs ? 'Pengguna' : 'User'}</th>
+                <th className="py-2 px-2.5 text-right">{isMs ? 'Kuantiti' : 'Qty'}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">

@@ -61,6 +61,10 @@
           "type": "string",
           "maxLength": 80
         },
+        "assignedModules": {
+          "type": "array",
+          "description": "Bounded list of up to 12 assigned app module IDs controlled by Super Admin."
+        },
         "allowedEmails": {
           "type": "array",
           "description": "Bounded list of up to 25 active team emails for secure list queries."
@@ -116,6 +120,10 @@
         "assignedOutletName": {
           "type": "string",
           "maxLength": 80
+        },
+        "assignedModules": {
+          "type": "array",
+          "description": "Bounded list of up to 12 assigned app module IDs controlled by Super Admin."
         },
         "role": {
           "type": "string",

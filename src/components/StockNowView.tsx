@@ -1,5 +1,6 @@
 import {
   ArrowDownToLine,
+  ArrowLeft,
   Database,
   Lock,
   PackagePlus,
@@ -28,10 +29,12 @@ interface StockNowViewProps {
   products: Product[];
   categories: Category[];
   canEditStock: boolean;
+  canCreateOrder?: boolean;
   isSuperAdmin: boolean;
   uid: string;
   userEmail: string;
   allowedEmails: string[];
+  onBack?: () => void;
   onOpenStockIn: (productId?: string) => void;
   onOpenAddItem: () => void;
   onOpenOutletOrder: () => void;
@@ -44,17 +47,19 @@ export function StockNowView({
   products,
   categories,
   canEditStock,
+  canCreateOrder = false,
   isSuperAdmin,
   uid,
   userEmail,
   allowedEmails,
+  onBack,
   onOpenStockIn,
   onOpenAddItem,
   onOpenOutletOrder,
   onLoadSampleData,
   onToast,
 }: StockNowViewProps) {
-  const isBn = lang === 'bn';
+  const isMs = lang === 'ms';
   const hasStockEditAccess = isSuperAdmin || canEditStock;
 
   const [search, setSearch] = useState('');
@@ -62,7 +67,6 @@ export function StockNowView({
   const [stockFilter, setStockFilter] = useState<'all' | 'in_stock' | 'out'>('all');
   const [seeding, setSeeding] = useState(false);
 
-  // Edit Stock modal state (only used when hasStockEditAccess)
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [editSku, setEditSku] = useState('');
   const [editName, setEditName] = useState('');
@@ -146,7 +150,7 @@ export function StockNowView({
       if (editCategoryId === '__custom__') {
         const customName = editCustomCategory.trim();
         if (!customName) {
-          throw new Error(isBn ? 'ক্যাটাগরির নাম লিখুন।' : 'Enter a category name.');
+          throw new Error(isMs ? 'Masukkan nama kategori.' : 'Enter a category name.');
         }
         cat = await findOrCreateCategory({
           name: customName,
@@ -174,8 +178,8 @@ export function StockNowView({
 
       setEditingProduct(null);
       onToast(
-        isBn
-          ? `"${editName.trim()}" স্টক আপডেট হয়েছে (${nextQty} ${editUnit.trim()}).`
+        isMs
+          ? `Stok "${editName.trim()}" dikemas kini (${nextQty} ${editUnit.trim()}).`
           : `Updated stock for "${editName.trim()}" (${nextQty} ${editUnit.trim()}).`,
       );
     } catch (err) {
@@ -190,8 +194,8 @@ export function StockNowView({
     try {
       await deleteProduct(product.id);
       onToast(
-        isBn
-          ? `"${product.name}" তালিকা থেকে মুছে ফেলা হয়েছে।`
+        isMs
+          ? `"${product.name}" dipadam daripada stok.`
           : `Removed "${product.name}" from stock.`,
       );
     } catch (err) {
@@ -214,30 +218,42 @@ export function StockNowView({
       {/* Top Overview + Primary Actions */}
       <section className="bg-white border border-slate-200 rounded-xl p-4 sm:px-6 sm:py-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="font-display text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
-                {isBn ? 'Stock Now — বর্তমান ওয়্যারহাউস স্টক' : 'Stock Now — Live Warehouse Inventory'}
-              </h1>
+          <div className="flex items-start sm:items-center gap-3">
+            {onBack && (
+              <button
+                type="button"
+                onClick={onBack}
+                className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg whitespace-nowrap shrink-0"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>{isMs ? 'Kembali' : 'Back'}</span>
+              </button>
+            )}
+            <div>
+              <div className="flex items-center gap-2">
+                <h1 className="font-display text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
+                  {isMs ? 'Stok Semasa — Inventori Gudang Langsung' : 'Stock Now — Live Warehouse Inventory'}
+                </h1>
+              </div>
+              <p className="text-xs text-slate-500 mt-0.5 flex flex-wrap items-center gap-x-2">
+                <span className="font-mono tabular-nums text-slate-700 font-semibold">
+                  {summary.inStockCount}/{products.length} {isMs ? 'ada stok' : 'in stock'}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono tabular-nums">
+                  {summary.totalUnits.toLocaleString()} {isMs ? 'jumlah unit' : 'total units'}
+                </span>
+                {!hasStockEditAccess && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="inline-flex items-center gap-1 text-slate-500">
+                      <Lock className="w-3 h-3" />
+                      {isMs ? 'Lihat sahaja' : 'View only'}
+                    </span>
+                  </>
+                )}
+              </p>
             </div>
-            <p className="text-xs text-slate-500 mt-0.5 flex flex-wrap items-center gap-x-2">
-              <span className="font-mono tabular-nums text-slate-700 font-semibold">
-                {summary.inStockCount}/{products.length} {isBn ? 'টি পণ্য স্টকে আছে' : 'in stock'}
-              </span>
-              <span aria-hidden="true">·</span>
-              <span className="font-mono tabular-nums">
-                {summary.totalUnits.toLocaleString()} {isBn ? 'মোট ইউনিট' : 'total units'}
-              </span>
-              {!hasStockEditAccess && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className="inline-flex items-center gap-1 text-slate-500">
-                    <Lock className="w-3 h-3" />
-                    {isBn ? 'শুধু দেখার অনুমতি' : 'View only'}
-                  </span>
-                </>
-              )}
-            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -249,7 +265,7 @@ export function StockNowView({
                   className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[44px] text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
                 >
                   <ArrowDownToLine className="w-4 h-4" />
-                  <span>{isBn ? 'স্টক ইন' : 'Stock In'}</span>
+                  <span>{isMs ? 'Stok Masuk' : 'Stock In'}</span>
                 </button>
                 <button
                   type="button"
@@ -257,19 +273,21 @@ export function StockNowView({
                   className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[44px] text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
                 >
                   <PackagePlus className="w-4 h-4" />
-                  <span>{isBn ? 'নতুন পণ্য' : 'Add Item'}</span>
+                  <span>{isMs ? 'Tambah Item' : 'Add Item'}</span>
                 </button>
               </>
             )}
 
-            <button
-              type="button"
-              onClick={onOpenOutletOrder}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[44px] text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
-            >
-              <ShoppingCart className="w-4 h-4" />
-              <span>{isBn ? 'আউটলেট অর্ডার' : 'Outlet Order'}</span>
-            </button>
+            {(isSuperAdmin || canCreateOrder) && (
+              <button
+                type="button"
+                onClick={onOpenOutletOrder}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[44px] text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                <ShoppingCart className="w-4 h-4" />
+                <span>{isMs ? 'Pesanan Outlet' : 'Outlet Order'}</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -282,7 +300,7 @@ export function StockNowView({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={
-                isBn ? 'পণ্যের নাম, SKU বা ক্যাটাগরি দিয়ে খুঁজুন...' : 'Search item name, SKU, or category...'
+                isMs ? 'Cari nama item, SKU, atau kategori...' : 'Search item name, SKU, or category...'
               }
               className="w-full pl-9 pr-3 py-2.5 min-h-[44px] text-sm border border-slate-200 rounded-lg bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
             />
@@ -298,7 +316,7 @@ export function StockNowView({
                   : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
               }`}
             >
-              {isBn ? 'সব' : 'All'} ({products.length})
+              {isMs ? 'Semua' : 'All'} ({products.length})
             </button>
             <button
               type="button"
@@ -309,7 +327,7 @@ export function StockNowView({
                   : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
               }`}
             >
-              {isBn ? 'স্টকে আছে' : 'In Stock'} ({summary.inStockCount})
+              {isMs ? 'Ada Stok' : 'In Stock'} ({summary.inStockCount})
             </button>
             <button
               type="button"
@@ -320,7 +338,7 @@ export function StockNowView({
                   : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
               }`}
             >
-              {isBn ? 'স্টক নেই' : 'Out'} ({summary.outCount})
+              {isMs ? 'Habis' : 'Out'} ({summary.outCount})
             </button>
           </div>
         </div>
@@ -337,7 +355,7 @@ export function StockNowView({
                   : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
               }`}
             >
-              {isBn ? 'সব ক্যাটাগরি' : 'All Categories'}
+              {isMs ? 'Semua Kategori' : 'All Categories'}
             </button>
             {categoryCounts.map((c) => (
               <button
@@ -363,11 +381,11 @@ export function StockNowView({
           <div className="py-12 px-4 text-center space-y-3">
             <p className="text-sm text-slate-500">
               {products.length === 0
-                ? isBn
-                  ? 'ওয়্যারহাউসে এখনো কোনো স্টক পণ্য যোগ করা হয়নি।'
+                ? isMs
+                  ? 'Tiada item stok dalam gudang lagi.'
                   : 'No stock items in warehouse yet.'
-                : isBn
-                  ? 'আপনার সার্চ বা ফিল্টারের সাথে কোনো স্টক মেলেনি।'
+                : isMs
+                  ? 'Tiada item stok sepadan dengan carian atau penapis anda.'
                   : 'No stock items match your search or filter.'}
             </p>
             {hasStockEditAccess && (
@@ -377,7 +395,7 @@ export function StockNowView({
                   onClick={onOpenAddItem}
                   className="px-4 py-2.5 min-h-[44px] text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg"
                 >
-                  {isBn ? '+ নতুন পণ্য যোগ করুন' : '+ Add Stock Item'}
+                  {isMs ? '+ Tambah Item Stok' : '+ Add Stock Item'}
                 </button>
                 {isSuperAdmin && products.length === 0 && onLoadSampleData && (
                   <button
@@ -387,7 +405,7 @@ export function StockNowView({
                     className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg"
                   >
                     <Database className="w-4 h-4" />
-                    <span>{seeding ? '...' : isBn ? 'স্যাম্পল লোড' : 'Load Sample'}</span>
+                    <span>{seeding ? '...' : isMs ? 'Muat Data Contoh' : 'Load Sample'}</span>
                   </button>
                 )}
               </div>
@@ -420,8 +438,8 @@ export function StockNowView({
                           }`}
                         >
                           {qty <= 0
-                            ? isBn
-                              ? `০ ${p.unit} · স্টক নেই`
+                            ? isMs
+                              ? `0 ${p.unit} · Habis Stok`
                               : `0 ${p.unit} · Out of Stock`
                             : `${qty.toLocaleString()} ${p.unit}`}
                         </span>
@@ -459,14 +477,14 @@ export function StockNowView({
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-500">
                     <th className="py-3 px-6">SKU</th>
-                    <th className="py-3 px-4">{isBn ? 'পণ্যের নাম' : 'Item Name'}</th>
-                    <th className="py-3 px-4">{isBn ? 'ক্যাটাগরি' : 'Category'}</th>
+                    <th className="py-3 px-4">{isMs ? 'Nama Item' : 'Item Name'}</th>
+                    <th className="py-3 px-4">{isMs ? 'Kategori' : 'Category'}</th>
                     <th className="py-3 px-4 text-right tabular-nums">
-                      {isBn ? 'বর্তমান স্টক' : 'Stock Now'}
+                      {isMs ? 'Stok Semasa' : 'Stock Now'}
                     </th>
-                    <th className="py-3 px-4">{isBn ? 'অবস্থা' : 'Status'}</th>
+                    <th className="py-3 px-4">{isMs ? 'Status' : 'Status'}</th>
                     {hasStockEditAccess && (
-                      <th className="py-3 px-6 text-right">{isBn ? 'অ্যাকশন' : 'Actions'}</th>
+                      <th className="py-3 px-6 text-right">{isMs ? 'Tindakan' : 'Actions'}</th>
                     )}
                   </tr>
                 </thead>
@@ -494,15 +512,15 @@ export function StockNowView({
                         <td className="py-3.5 px-4 text-xs font-semibold whitespace-nowrap">
                           {qty <= 0 ? (
                             <span className="text-red-600">
-                              {isBn ? 'স্টক নেই' : 'Out of Stock'}
+                              {isMs ? 'Habis Stok' : 'Out of Stock'}
                             </span>
                           ) : isLow ? (
                             <span className="text-amber-700">
-                              {isBn ? 'কম স্টক' : 'Low Stock'}
+                              {isMs ? 'Stok Rendah' : 'Low Stock'}
                             </span>
                           ) : (
                             <span className="text-emerald-700">
-                              {isBn ? 'স্টকে আছে' : 'Available'}
+                              {isMs ? 'Tersedia' : 'Available'}
                             </span>
                           )}
                         </td>
@@ -514,7 +532,7 @@ export function StockNowView({
                                 onClick={() => onOpenStockIn(p.id)}
                                 className="px-2.5 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded-md"
                               >
-                                {isBn ? '+ স্টক ইন' : '+ Stock In'}
+                                {isMs ? '+ Stok Masuk' : '+ Stock In'}
                               </button>
                               <button
                                 type="button"
@@ -522,7 +540,7 @@ export function StockNowView({
                                 className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md"
                               >
                                 <Pencil className="w-3.5 h-3.5" />
-                                <span>{isBn ? 'এডিট' : 'Edit'}</span>
+                                <span>{isMs ? 'Ubah' : 'Edit'}</span>
                               </button>
                               <button
                                 type="button"
@@ -545,13 +563,13 @@ export function StockNowView({
         )}
       </section>
 
-      {/* Edit Stock Modal (Permitted Users & Super Admin Only) */}
+      {/* Edit Stock Modal */}
       {editingProduct && hasStockEditAccess && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div className="bg-white border border-slate-200 rounded-t-2xl sm:rounded-xl max-w-md w-full p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-bold text-slate-900">
-                {isBn ? 'স্টক এডিট করুন' : 'Edit Stock Item'}
+                {isMs ? 'Kemaskini Item Stok' : 'Edit Stock Item'}
               </h2>
               <button
                 type="button"
@@ -578,7 +596,7 @@ export function StockNowView({
                 </div>
                 <div className="sm:col-span-2">
                   <label className="block text-xs font-medium text-slate-700 mb-1">
-                    {isBn ? 'ক্যাটাগরি' : 'Category'}
+                    {isMs ? 'Kategori' : 'Category'}
                   </label>
                   <select
                     value={editCategoryId}
@@ -591,7 +609,7 @@ export function StockNowView({
                       </option>
                     ))}
                     <option value="__custom__">
-                      {isBn ? '+ নতুন ক্যাটাগরি' : '+ Type Category'}
+                      {isMs ? '+ Taip Kategori Baharu' : '+ Type Category'}
                     </option>
                   </select>
                 </div>
@@ -600,7 +618,7 @@ export function StockNowView({
               {editCategoryId === '__custom__' && (
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
-                    {isBn ? 'ক্যাটাগরির নাম' : 'Category Name'}
+                    {isMs ? 'Nama Kategori' : 'Category Name'}
                   </label>
                   <input
                     type="text"
@@ -615,7 +633,7 @@ export function StockNowView({
 
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">
-                  {isBn ? 'পণ্যের নাম' : 'Item Name'}
+                  {isMs ? 'Nama Item' : 'Item Name'}
                 </label>
                 <input
                   type="text"
@@ -630,7 +648,7 @@ export function StockNowView({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
-                    {isBn ? 'বর্তমান স্টক' : 'Stock Quantity'}
+                    {isMs ? 'Kuantiti Stok' : 'Stock Quantity'}
                   </label>
                   <input
                     type="number"
@@ -644,7 +662,7 @@ export function StockNowView({
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
-                    {isBn ? 'একক (ctn/pack)' : 'Unit'}
+                    {isMs ? 'Unit (ctn/pack)' : 'Unit'}
                   </label>
                   <input
                     type="text"
@@ -674,7 +692,7 @@ export function StockNowView({
                   className="inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 rounded-lg"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
-                  <span>{isBn ? 'মুছে ফেলুন' : 'Delete'}</span>
+                  <span>{isMs ? 'Padam' : 'Delete'}</span>
                 </button>
                 <div className="flex items-center gap-2">
                   <button
@@ -682,7 +700,7 @@ export function StockNowView({
                     onClick={() => setEditingProduct(null)}
                     className="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 rounded-lg"
                   >
-                    {isBn ? 'বাতিল' : 'Cancel'}
+                    {isMs ? 'Batal' : 'Cancel'}
                   </button>
                   <button
                     type="submit"
@@ -690,11 +708,11 @@ export function StockNowView({
                     className="px-5 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg disabled:opacity-50"
                   >
                     {editBusy
-                      ? isBn
-                        ? 'সেভ হচ্ছে...'
+                      ? isMs
+                        ? 'Menyimpan...'
                         : 'Saving...'
-                      : isBn
-                        ? 'আপডেট করুন'
+                      : isMs
+                        ? 'Simpan Stok'
                         : 'Save Stock'}
                   </button>
                 </div>

@@ -90,10 +90,26 @@ service cloud.firestore {
       );
     }
 
+    function isValidAssignedModules(mods) {
+      return mods is list &&
+        mods.size() <= 12 &&
+        (mods.size() == 0 || (mods[0] is string && mods[0].size() >= 2 && mods[0].size() <= 32));
+    }
+
+    function userAssignedOutletId() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('assignedOutletId', '')
+        : '';
+    }
+
+    function isAllowedOrderOutlet(outletId) {
+      return isAdmin() || userAssignedOutletId() == '' || userAssignedOutletId() == outletId;
+    }
+
     // --- Entity Validation Blueprints ---
     function isValidTeamMember(data) {
       return data.keys().hasAll(['slotId', 'email', 'name', 'role', 'active', 'allowedEmails', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['slotId', 'userCode', 'email', 'name', 'role', 'designation', 'canEditStock', 'assignedOutletId', 'assignedOutletName', 'active', 'uid', 'photoURL', 'allowedEmails', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['slotId', 'userCode', 'email', 'name', 'role', 'designation', 'canEditStock', 'assignedOutletId', 'assignedOutletName', 'assignedModules', 'active', 'uid', 'photoURL', 'allowedEmails', 'createdAt', 'updatedAt']) &&
         isValidSlotId(data.slotId) &&
         (!('userCode' in data) || (data.userCode is string && data.userCode.size() >= 2 && data.userCode.size() <= 32 && data.userCode.matches('^[A-Z0-9_\\-]+$'))) &&
         data.email is string && data.email.size() >= 5 && data.email.size() <= 120 && data.email.matches('^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$') &&
@@ -103,6 +119,7 @@ service cloud.firestore {
         (!('canEditStock' in data) || data.canEditStock is bool) &&
         (!('assignedOutletId' in data) || (data.assignedOutletId is string && data.assignedOutletId.size() <= 64)) &&
         (!('assignedOutletName' in data) || (data.assignedOutletName is string && data.assignedOutletName.size() <= 80)) &&
+        (!('assignedModules' in data) || isValidAssignedModules(data.assignedModules)) &&
         data.active is bool &&
         (!('uid' in data) || (data.uid is string && data.uid.size() <= 128)) &&
         (!('photoURL' in data) || isValidPhotoUrl(data.photoURL)) &&
@@ -113,7 +130,7 @@ service cloud.firestore {
 
     function isValidUserProfile(data) {
       return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'designation', 'canEditStock', 'assignedOutletId', 'assignedOutletName', 'role', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'designation', 'canEditStock', 'assignedOutletId', 'assignedOutletName', 'assignedModules', 'role', 'createdAt', 'updatedAt']) &&
         isValidUid(data.uid) &&
         data.email is string && data.email.size() >= 5 && data.email.size() <= 120 &&
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
@@ -122,6 +139,7 @@ service cloud.firestore {
         (!('canEditStock' in data) || data.canEditStock is bool) &&
         (!('assignedOutletId' in data) || (data.assignedOutletId is string && data.assignedOutletId.size() <= 64)) &&
         (!('assignedOutletName' in data) || (data.assignedOutletName is string && data.assignedOutletName.size() <= 80)) &&
+        (!('assignedModules' in data) || isValidAssignedModules(data.assignedModules)) &&
         data.role in ['admin', 'manager', 'operator'] &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -337,7 +355,7 @@ service cloud.firestore {
         incoming().slotId == existing().slotId &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time && (
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['userCode', 'email', 'name', 'designation', 'canEditStock', 'assignedOutletId', 'assignedOutletName', 'role', 'active', 'uid', 'photoURL', 'allowedEmails', 'updatedAt'])) ||
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['userCode', 'email', 'name', 'designation', 'canEditStock', 'assignedOutletId', 'assignedOutletName', 'assignedModules', 'role', 'active', 'uid', 'photoURL', 'allowedEmails', 'updatedAt'])) ||
           (isAuthorizedTeam() && existing().email == userEmail() && incoming().email == existing().email && incoming().role == existing().role && incoming().active == existing().active && incoming().allowedEmails == existing().allowedEmails && incoming().uid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['uid', 'name', 'photoURL', 'updatedAt']))
         );
       allow delete: if isAdmin() && isValidSlotId(slotId) && slotId != 'slot_1';
@@ -352,7 +370,7 @@ service cloud.firestore {
         incoming().uid == userId &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time && (
-          (request.auth.uid == userId && isAuthorizedTeam() && incoming().email == userEmail() && (!('canEditStock' in incoming()) || incoming().canEditStock == false) && (incoming().role == 'operator' || (isAdmin() && incoming().role == 'admin'))) ||
+          (request.auth.uid == userId && isAuthorizedTeam() && incoming().email == userEmail() && (!('canEditStock' in incoming()) || incoming().canEditStock == false) && (!('assignedModules' in incoming())) && (incoming().role == 'operator' || (isAdmin() && incoming().role == 'admin'))) ||
           (isAdmin() && incoming().email is string && incoming().email.size() >= 5 && incoming().email.size() <= 120)
         );
       allow update: if isSignedIn() &&
@@ -362,8 +380,8 @@ service cloud.firestore {
         incoming().email == existing().email &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time && (
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'designation', 'canEditStock', 'assignedOutletId', 'assignedOutletName', 'role', 'updatedAt'])) ||
-          (request.auth.uid == userId && incoming().role == existing().role && (!('canEditStock' in incoming()) || incoming().canEditStock == existing().get('canEditStock', false)) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt']))
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'designation', 'canEditStock', 'assignedOutletId', 'assignedOutletName', 'assignedModules', 'role', 'updatedAt'])) ||
+          (request.auth.uid == userId && incoming().role == existing().role && (!('canEditStock' in incoming()) || incoming().canEditStock == existing().get('canEditStock', false)) && incoming().get('assignedModules', []) == existing().get('assignedModules', []) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt']))
         );
       allow delete: if isAdmin() && isValidUid(userId) && userId != request.auth.uid;
     }
@@ -516,6 +534,7 @@ service cloud.firestore {
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         isAuthorizedTeam() &&
+        isAllowedOrderOutlet(incoming().outletId) &&
         exists(/databases/$(database)/documents/outlets/$(incoming().outletId));
       allow update: if isSignedIn() &&
         isValidId(orderId) &&
@@ -552,6 +571,7 @@ service cloud.firestore {
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         isAuthorizedTeam() &&
+        isAllowedOrderOutlet(incoming().outletId) &&
         existsAfter(/databases/$(database)/documents/deliveryOrders/$(incoming().orderId)) &&
         exists(/databases/$(database)/documents/products/$(incoming().productId));
       allow update: if isSignedIn() &&

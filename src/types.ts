@@ -1,6 +1,6 @@
 import type { Timestamp } from 'firebase/firestore';
 
-export type Language = 'en' | 'bn';
+export type Language = 'en' | 'ms';
 
 export type AppView =
   | 'dashboard'
@@ -10,6 +10,149 @@ export type AppView =
   | 'outlets'
   | 'reports'
   | 'team';
+
+export type AppModuleId =
+  | 'stock-now'
+  | 'outlet-order'
+  | 'order-receive'
+  | 'warehouse-pick'
+  | 'lalamove-dispatch'
+  | 'archive'
+  | 'records'
+  | 'live-team'
+  | 'users'
+  | 'outlets-manage';
+
+export const STAFF_ASSIGNABLE_MODULES: AppModuleId[] = [
+  'outlet-order',
+  'order-receive',
+  'warehouse-pick',
+  'lalamove-dispatch',
+  'stock-now',
+  'archive',
+  'records',
+  'live-team',
+];
+
+export const ALL_APP_MODULES: AppModuleId[] = [
+  ...STAFF_ASSIGNABLE_MODULES,
+  'users',
+  'outlets-manage',
+];
+
+export type RolePresetKey =
+  | 'outlet_manager'
+  | 'order_receiver'
+  | 'warehouse_worker'
+  | 'lalamove_coordinator'
+  | 'stock_controller'
+  | 'custom';
+
+export interface RolePresetDef {
+  key: RolePresetKey;
+  labelEn: string;
+  labelMs: string;
+  designation: string;
+  teamRole: TeamRole;
+  defaultModules: AppModuleId[];
+  defaultCanEditStock: boolean;
+  requiresOutlet: boolean;
+}
+
+export const ROLE_PRESETS: RolePresetDef[] = [
+  {
+    key: 'outlet_manager',
+    labelEn: 'Outlet Manager',
+    labelMs: 'Pengurus Outlet',
+    designation: 'Outlet Manager',
+    teamRole: 'manager',
+    defaultModules: ['outlet-order'],
+    defaultCanEditStock: false,
+    requiresOutlet: true,
+  },
+  {
+    key: 'order_receiver',
+    labelEn: 'Order Receiver',
+    labelMs: 'Penerima Pesanan',
+    designation: 'Order Receiver',
+    teamRole: 'operator',
+    defaultModules: ['order-receive', 'stock-now', 'archive'],
+    defaultCanEditStock: false,
+    requiresOutlet: false,
+  },
+  {
+    key: 'warehouse_worker',
+    labelEn: 'Warehouse Worker',
+    labelMs: 'Pekerja Gudang',
+    designation: 'Warehouse Worker',
+    teamRole: 'operator',
+    defaultModules: ['warehouse-pick', 'lalamove-dispatch', 'stock-now'],
+    defaultCanEditStock: false,
+    requiresOutlet: false,
+  },
+  {
+    key: 'lalamove_coordinator',
+    labelEn: 'Lalamove Coordinator',
+    labelMs: 'Penyelaras Lalamove',
+    designation: 'Lalamove Coordinator',
+    teamRole: 'operator',
+    defaultModules: ['lalamove-dispatch', 'archive'],
+    defaultCanEditStock: false,
+    requiresOutlet: false,
+  },
+  {
+    key: 'stock_controller',
+    labelEn: 'Stock Controller',
+    labelMs: 'Pengawal Stok',
+    designation: 'Stock Controller',
+    teamRole: 'manager',
+    defaultModules: ['stock-now', 'records', 'archive'],
+    defaultCanEditStock: true,
+    requiresOutlet: false,
+  },
+  {
+    key: 'custom',
+    labelEn: 'Custom Role',
+    labelMs: 'Peranan Tersuai',
+    designation: 'Warehouse Staff',
+    teamRole: 'operator',
+    defaultModules: ['stock-now'],
+    defaultCanEditStock: false,
+    requiresOutlet: false,
+  },
+];
+
+export function resolveUserModules(params: {
+  isSuperAdmin: boolean;
+  assignedModules?: string[];
+  designation?: string;
+  assignedOutletId?: string;
+}): AppModuleId[] {
+  if (params.isSuperAdmin) {
+    return ALL_APP_MODULES;
+  }
+  const validSet = new Set<string>(STAFF_ASSIGNABLE_MODULES);
+  if (Array.isArray(params.assignedModules)) {
+    const cleaned = params.assignedModules.filter((m): m is AppModuleId => validSet.has(m));
+    if (cleaned.length > 0) {
+      return Array.from(new Set(cleaned));
+    }
+  }
+  const desig = (params.designation || '').toLowerCase();
+  if (desig.includes('outlet') || Boolean(params.assignedOutletId)) {
+    return ['outlet-order'];
+  }
+  if (desig.includes('receiver')) {
+    return ['order-receive', 'stock-now', 'archive'];
+  }
+  if (desig.includes('lalamove')) {
+    return ['lalamove-dispatch', 'archive'];
+  }
+  if (desig.includes('warehouse') || desig.includes('picker')) {
+    return ['warehouse-pick', 'lalamove-dispatch', 'stock-now'];
+  }
+  return ['stock-now'];
+}
 
 export type TeamRole = 'admin' | 'manager' | 'operator';
 export type SlotId = string;
@@ -100,6 +243,7 @@ export interface TeamMember {
   canEditStock?: boolean;
   assignedOutletId?: string;
   assignedOutletName?: string;
+  assignedModules?: AppModuleId[];
   active: boolean;
   uid?: string;
   photoURL?: string;
@@ -118,6 +262,7 @@ export interface UserProfile {
   canEditStock?: boolean;
   assignedOutletId?: string;
   assignedOutletName?: string;
+  assignedModules?: AppModuleId[];
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
 }

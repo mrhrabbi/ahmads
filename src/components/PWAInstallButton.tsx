@@ -31,7 +31,7 @@ export function PWAInstallButton({ lang }: { lang: Language }) {
         ) : (
           <Smartphone className="w-3.5 h-3.5 text-blue-700" />
         )}
-        <span>{lang === 'bn' ? 'অ্যান্ড্রয়েড অ্যাপ' : 'Install App'}</span>
+        <span>{lang === 'ms' ? 'Pasang Aplikasi' : 'Install App'}</span>
       </button>
 
       {showGuide && (
@@ -40,11 +40,11 @@ export function PWAInstallButton({ lang }: { lang: Language }) {
             <div className="flex items-center justify-between">
               <h3 className="text-base font-semibold text-slate-900">
                 {isIOS
-                  ? lang === 'bn'
-                    ? 'iPhone / iPad-এ ইনস্টল করুন'
+                  ? lang === 'ms'
+                    ? 'Pasang di iPhone / iPad'
                     : 'Install on iPhone / iPad'
-                  : lang === 'bn'
-                    ? 'Android ফোনে অ্যাপ হিসেবে ইনস্টল করুন'
+                  : lang === 'ms'
+                    ? 'Pasang sebagai Aplikasi Android'
                     : 'Install as an Android App'}
               </h3>
               <button
@@ -60,31 +60,31 @@ export function PWAInstallButton({ lang }: { lang: Language }) {
             {isIOS ? (
               <ol className="text-sm text-slate-600 space-y-2 list-decimal list-inside">
                 <li>
-                  {lang === 'bn'
-                    ? 'Safari ব্রাউজারের নিচে Share বাটনে ট্যাপ করুন।'
+                  {lang === 'ms'
+                    ? 'Ketik butang Kongsi (Share) di bar Safari.'
                     : 'Tap the Share button in the Safari toolbar.'}
                 </li>
                 <li>
-                  {lang === 'bn'
-                    ? 'নিচে স্ক্রল করে "Add to Home Screen" সিলেক্ট করুন।'
+                  {lang === 'ms'
+                    ? 'Tatal ke bawah dan ketik "Add to Home Screen".'
                     : 'Scroll down and tap "Add to Home Screen".'}
                 </li>
               </ol>
             ) : (
               <ol className="text-sm text-slate-600 space-y-2 list-decimal list-inside">
                 <li>
-                  {lang === 'bn'
-                    ? 'আপনার Android ফোনের Chrome ব্রাউজারে এই অ্যাপের লিংকটি সরাসরি খুলুন।'
+                  {lang === 'ms'
+                    ? 'Buka pautan aplikasi ini dalam Google Chrome pada telefon Android anda.'
                     : 'Open the Shared App URL directly in Google Chrome on your Android phone.'}
                 </li>
                 <li>
-                  {lang === 'bn'
-                    ? 'উপরের ডানে Chrome মেনু (⋮) ট্যাপ করে "Install app" বা "Add to Home screen" সিলেক্ট করুন।'
+                  {lang === 'ms'
+                    ? 'Ketik menu Chrome (⋮) di penjuru kanan atas dan pilih "Install app".'
                     : 'Tap the Chrome menu (⋮) in the top right and choose "Install app" or "Add to Home screen".'}
                 </li>
                 <li>
-                  {lang === 'bn'
-                    ? 'হোম স্ক্রিনে Ahmads Warehouse আইকন যুক্ত হয়ে যাবে এবং ফুল-স্ক্রিন Android অ্যাপ হিসেবে চলবে।'
+                  {lang === 'ms'
+                    ? 'Ahmads Warehouse akan dipasang ke skrin utama anda.'
                     : 'Ahmads Warehouse will install onto your home screen and launch as a full-screen standalone Android app.'}
                 </li>
               </ol>
@@ -95,7 +95,7 @@ export function PWAInstallButton({ lang }: { lang: Language }) {
               onClick={() => setShowGuide(false)}
               className="w-full py-2.5 text-sm font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors"
             >
-              {lang === 'bn' ? 'বুঝেছি' : 'Got it'}
+              {lang === 'ms' ? 'Faham' : 'Got it'}
             </button>
           </div>
         </div>
@@ -113,8 +113,8 @@ export function OfflineIndicator({ lang }: { lang: Language }) {
     <div className="fixed bottom-20 lg:bottom-4 left-4 z-50 flex items-center gap-2 rounded-lg bg-amber-700 px-3.5 py-2 text-xs font-medium text-white shadow-md no-print">
       <WifiOff className="w-3.5 h-3.5 shrink-0" />
       <span>
-        {lang === 'bn'
-          ? 'অফলাইন মোড — নেটওয়ার্ক ফিরলে ডেটা সিঙ্ক হবে।'
+        {lang === 'ms'
+          ? 'Mod Luar Talian — Paparan cache aktif sehingga sambungan pulih.'
           : 'Offline Mode — Cached view active until reconnected.'}
       </span>
     </div>

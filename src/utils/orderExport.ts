@@ -42,15 +42,9 @@ async function renderOrderA4Canvases(
     await document.fonts.ready;
   }
   const logoImg = await loadLogoImage();
-  const isBn = lang === 'bn';
-  const fontBody =
-    isBn
-      ? '"SolaimanLipi", "DM Sans", sans-serif'
-      : '"DM Sans", "Plus Jakarta Sans", sans-serif';
-  const fontDisplay =
-    isBn
-      ? '"SolaimanLipi", "Plus Jakarta Sans", sans-serif'
-      : '"Plus Jakarta Sans", "DM Sans", sans-serif';
+  const isMs = lang === 'ms';
+  const fontBody = '"DM Sans", "Plus Jakarta Sans", sans-serif';
+  const fontDisplay = '"Plus Jakarta Sans", "DM Sans", sans-serif';
   const fontMono = '"IBM Plex Mono", monospace';
 
   const sortedItems = [...items].sort((a, b) => {
@@ -135,7 +129,7 @@ async function renderOrderA4Canvases(
       ctx.textAlign = 'right';
       ctx.fillStyle = '#0F172A';
       ctx.font = `700 28px ${fontDisplay}`;
-      ctx.fillText(isBn ? 'ডেলিভারি অর্ডার' : 'DELIVERY ORDER', PAGE_W - MARGIN, y + 26);
+      ctx.fillText(isMs ? 'PESANAN PENGHANTARAN' : 'DELIVERY ORDER', PAGE_W - MARGIN, y + 26);
 
       ctx.fillStyle = '#475569';
       ctx.font = `600 16px ${fontMono}`;
@@ -165,7 +159,7 @@ async function renderOrderA4Canvases(
 
       ctx.fillStyle = '#64748B';
       ctx.font = `600 13px ${fontBody}`;
-      ctx.fillText(isBn ? 'আউটলেট' : 'OUTLET', leftX, y + 30);
+      ctx.fillText(isMs ? 'CAWANGAN' : 'OUTLET', leftX, y + 30);
 
       ctx.fillStyle = '#0F172A';
       ctx.font = `700 26px ${fontDisplay}`;
@@ -173,7 +167,7 @@ async function renderOrderA4Canvases(
 
       ctx.fillStyle = '#64748B';
       ctx.font = `600 13px ${fontBody}`;
-      ctx.fillText(isBn ? 'দায়িত্বপ্রাপ্ত ইউজার (Assigned)' : 'ASSIGNED USER', leftX, y + 104);
+      ctx.fillText(isMs ? 'PENGGUNA DITUGASKAN' : 'ASSIGNED USER', leftX, y + 104);
 
       ctx.fillStyle = '#0F172A';
       ctx.font = `600 17px ${fontBody}`;
@@ -191,7 +185,7 @@ async function renderOrderA4Canvases(
         ctx.fillStyle = '#475569';
         ctx.font = `400 14px ${fontBody}`;
         ctx.fillText(
-          fitText(ctx, `${isBn ? 'নোট:' : 'Note:'} ${order.note}`, CONTENT_W - 48),
+          fitText(ctx, `${isMs ? 'Nota:' : 'Note:'} ${order.note}`, CONTENT_W - 48),
           leftX,
           y + 168,
         );
@@ -200,7 +194,7 @@ async function renderOrderA4Canvases(
       // Right Column Audit Info
       ctx.fillStyle = '#64748B';
       ctx.font = `600 13px ${fontBody}`;
-      ctx.fillText(isBn ? 'অর্ডার তৈরি করেছেন' : 'CREATED BY', rightX, y + 30);
+      ctx.fillText(isMs ? 'DIBUAT OLEH' : 'CREATED BY', rightX, y + 30);
 
       ctx.fillStyle = '#0F172A';
       ctx.font = `600 16px ${fontBody}`;
@@ -216,7 +210,7 @@ async function renderOrderA4Canvases(
 
       ctx.fillStyle = '#64748B';
       ctx.font = `600 13px ${fontBody}`;
-      ctx.fillText(isBn ? 'সর্বশেষ আপডেট করেছেন' : 'LAST UPDATED BY', rightX, y + 104);
+      ctx.fillText(isMs ? 'DIKEMAS KINI OLEH' : 'LAST UPDATED BY', rightX, y + 104);
 
       ctx.fillStyle = '#0F172A';
       ctx.font = `600 16px ${fontBody}`;
@@ -256,10 +250,10 @@ async function renderOrderA4Canvases(
     ctx.font = `600 14px ${fontBody}`;
     ctx.fillText('#', colNoX, y + 28);
     ctx.fillText('SKU', colSkuX, y + 28);
-    ctx.fillText(isBn ? 'পণ্যের নাম' : 'ITEM NAME', colNameX, y + 28);
-    ctx.fillText(isBn ? 'ক্যাটাগরি' : 'CATEGORY', colCatX, y + 28);
+    ctx.fillText(isMs ? 'NAMA ITEM' : 'ITEM NAME', colNameX, y + 28);
+    ctx.fillText(isMs ? 'KATEGORI' : 'CATEGORY', colCatX, y + 28);
     ctx.textAlign = 'right';
-    ctx.fillText(isBn ? 'পরিমাণ' : 'QTY', colQtyRightX, y + 28);
+    ctx.fillText(isMs ? 'KUANTITI' : 'QTY', colQtyRightX, y + 28);
     ctx.textAlign = 'left';
 
     y += TABLE_HEAD_H;
@@ -334,8 +328,8 @@ async function renderOrderA4Canvases(
       ctx.fillStyle = '#0F172A';
       ctx.font = `700 16px ${fontDisplay}`;
       ctx.fillText(
-        isBn
-          ? `মোট আইটেম: ${items.length}`
+        isMs
+          ? `Jumlah Item: ${items.length}`
           : `Total Items: ${items.length}`,
         MARGIN + 20,
         footerY + 30,
@@ -344,7 +338,7 @@ async function renderOrderA4Canvases(
       ctx.textAlign = 'right';
       ctx.font = `700 18px ${fontMono}`;
       ctx.fillText(
-        isBn ? `মোট পরিমাণ: ${order.totalQty}` : `TOTAL QTY: ${order.totalQty}`,
+        isMs ? `JUMLAH KUANTITI: ${order.totalQty}` : `TOTAL QTY: ${order.totalQty}`,
         PAGE_W - MARGIN - 20,
         footerY + 30,
       );
@@ -353,8 +347,8 @@ async function renderOrderA4Canvases(
       // Signature blocks
       const sigY = footerY + 115;
       const sigW = (CONTENT_W - 80) / 3;
-      const sigLabels = isBn
-        ? ['প্রস্তুতকারক (Warehouse)', 'ডেলিভারি দায়িত্বপ্রাপ্ত', 'আউটলেট গ্রহণকারী']
+      const sigLabels = isMs
+        ? ['Disediakan Oleh (Gudang)', 'Ditugaskan / Pemandu', 'Diterima Oleh (Outlet)']
         : ['Prepared By (Warehouse)', 'Assigned / Driver', 'Received By (Outlet)'];
 
       for (let s = 0; s < 3; s++) {
@@ -452,13 +446,9 @@ async function renderArchiveA4Canvases(params: {
     await document.fonts.ready;
   }
   const logoImg = await loadLogoImage();
-  const isBn = params.lang === 'bn';
-  const fontBody = isBn
-    ? '"SolaimanLipi", "DM Sans", sans-serif'
-    : '"DM Sans", "Plus Jakarta Sans", sans-serif';
-  const fontDisplay = isBn
-    ? '"SolaimanLipi", "Plus Jakarta Sans", sans-serif'
-    : '"Plus Jakarta Sans", "DM Sans", sans-serif';
+  const isMs = params.lang === 'ms';
+  const fontBody = '"DM Sans", "Plus Jakarta Sans", sans-serif';
+  const fontDisplay = '"Plus Jakarta Sans", "DM Sans", sans-serif';
   const fontMono = '"IBM Plex Mono", monospace';
 
   const ROW_H = 40;
@@ -541,9 +531,9 @@ async function renderArchiveA4Canvases(params: {
 
       const statW = CONTENT_W / 3;
       const stats = [
-        { label: isBn ? 'মোট রেকর্ড' : 'LINE ITEMS', val: String(params.rows.length) },
-        { label: isBn ? 'মোট আউটলেট' : 'OUTLETS', val: String(uniqueOutlets) },
-        { label: isBn ? 'মোট ডেলিভারি পরিমাণ' : 'TOTAL UNITS', val: totalUnits.toLocaleString() },
+        { label: isMs ? 'REKOD ITEM' : 'LINE ITEMS', val: String(params.rows.length) },
+        { label: isMs ? 'CAWANGAN' : 'OUTLETS', val: String(uniqueOutlets) },
+        { label: isMs ? 'JUMLAH UNIT' : 'TOTAL UNITS', val: totalUnits.toLocaleString() },
       ];
       stats.forEach((st, idx) => {
         const sx = MARGIN + 22 + idx * statW;
@@ -575,13 +565,13 @@ async function renderArchiveA4Canvases(params: {
     ctx.fillRect(MARGIN, y, CONTENT_W, TABLE_HEAD_H);
     ctx.fillStyle = '#FFFFFF';
     ctx.font = `700 13px ${fontDisplay}`;
-    ctx.fillText(isBn ? 'তারিখ' : 'DATE', colDate, y + 26);
-    ctx.fillText(isBn ? 'আউটলেট' : 'OUTLET', colOutlet, y + 26);
+    ctx.fillText(isMs ? 'TARIKH' : 'DATE', colDate, y + 26);
+    ctx.fillText(isMs ? 'CAWANGAN' : 'OUTLET', colOutlet, y + 26);
     ctx.fillText('SKU', colSku, y + 26);
-    ctx.fillText(isBn ? 'পণ্য' : 'ITEM', colName, y + 26);
-    ctx.fillText(isBn ? 'ইউজার' : 'USER', colUser, y + 26);
+    ctx.fillText(isMs ? 'ITEM' : 'ITEM', colName, y + 26);
+    ctx.fillText(isMs ? 'PENGGUNA' : 'USER', colUser, y + 26);
     ctx.textAlign = 'right';
-    ctx.fillText(isBn ? 'পরিমাণ' : 'QTY', colQty, y + 26);
+    ctx.fillText(isMs ? 'KUANTITI' : 'QTY', colQty, y + 26);
     ctx.textAlign = 'left';
 
     y += TABLE_HEAD_H;
@@ -640,14 +630,14 @@ async function renderArchiveA4Canvases(params: {
       ctx.fillStyle = '#0F172A';
       ctx.font = `700 16px ${fontDisplay}`;
       ctx.fillText(
-        `${isBn ? 'মোট আইটেম' : 'TOTAL ITEMS'}: ${params.rows.length}`,
+        `${isMs ? 'JUMLAH ITEM' : 'TOTAL ITEMS'}: ${params.rows.length}`,
         MARGIN + 18,
         y + 30,
       );
       ctx.textAlign = 'right';
       ctx.font = `700 18px ${fontMono}`;
       ctx.fillText(
-        `${isBn ? 'মোট পরিমাণ' : 'TOTAL QTY'}: ${totalUnits.toLocaleString()}`,
+        `${isMs ? 'JUMLAH KUANTITI' : 'TOTAL QTY'}: ${totalUnits.toLocaleString()}`,
         PAGE_W - MARGIN - 18,
         y + 30,
       );
